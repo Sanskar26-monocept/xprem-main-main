@@ -1,0 +1,76 @@
+package store_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"xprem/internal/database"
+	"xprem/internal/database/postgres/pgdb"
+	"xprem/internal/store"
+	"xprem/internal/types"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestBuildLifecyclePostgres(t *testing.T) {
+	fixture := newRolloutFixture(t)
+	ctx := context.Background()
+	builds := store.NewPostgresBuildStore(&database.Engine{Queries: pgdb.New(fixture.pool), DB: fixture.pool})
+
+	first := &types.Build{
+		AppId:          fixture.appId,
+		Platform:       types.PlatformAndroid,
+		Channel:        "production",
+		RuntimeVersion: "1.0.0",
+		AppVersion:     "1.2.0",
+		VersionCode:    "12",
+		Message:        "First",
+		FileName:       "app-release.apk",
+		BlobHash:       strings.Repeat("A", 43),
+		Size:           1024,
+		ShareToken:     strings.Repeat("a", 43),
+		UploadedBy:     "ci",
+	}
+	require.NoError(t, builds.InsertBuild(ctx, first))
+	assert.NotZero(t, first.Id)
+	assert.False(t, first.CreatedAt.IsZero())
+
+	// Optional fields left empty are stored as NULL and read back as "".
+	second := &types.Build{
+		AppId:      fixture.appId,
+		Platform:   types.PlatformAndroid,
+		Channel:    "staging",
+		FileName:   "app-release.apk",
+		BlobHash:   strings.Repeat("A", 43),
+		Size:       1024,
+		ShareToken: strings.Repeat("b", 43),
+	}
+	require.NoError(t, builds.InsertBuild(ctx, second))
+
+	listed, err := builds.GetBuilds(ctx, fixture.appId, 10)
+	require.NoError(t, err)
+	require.Len(t, listed, 2)
+	assert.Equal(t, second.Id, listed[0].Id, "newest first")
+	assert.Empty(t, listed[0].AppVersion)
+	assert.Equal(t, "1.2.0", listed[1].AppVersion)
+	assert.Equal(t, "ci", listed[1].UploadedBy)
+
+	shared, err := builds.GetBuildByShareToken(ctx, first.ShareToken)
+	require.NoError(t, err)
+	assert.Equal(t, first.Id, shared.Id)
+	assert.Equal(t, "rollout-store-test", shared.AppName)
+
+	// The token column is unique: a collision must fail, not alias two builds.
+	duplicate := *second
+	require.Error(t, builds.InsertBuild(ctx, &duplicate))
+
+	require.NoError(t, builds.DeleteBuild(ctx, fixture.appId, first.Id))
+	_, err = builds.GetBuildByShareToken(ctx, first.ShareToken)
+	var notFound *store.ErrResourceNotFound
+	require.ErrorAs(t, err, &notFound)
+	require.ErrorAs(t, builds.DeleteBuild(ctx, fixture.appId, first.Id), &notFound)
+
+	// A build id is only reachable through its own app.
+	require.ErrorAs(t, builds.DeleteBuild(ctx, "00000000-0000-0000-0000-000000000000", second.Id), &notFound)
+}

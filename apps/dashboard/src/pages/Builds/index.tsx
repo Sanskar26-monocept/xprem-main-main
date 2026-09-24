@@ -1,0 +1,209 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Copy, Download, ExternalLink, Trash2 } from 'lucide-react';
+import { api, BuildRecord, describeApiError } from '@/lib/api';
+import { useSelectedApp } from '@/lib/SelectedAppContext';
+import { useToast } from '@/hooks/use-toast';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { PageHeader } from '@/components/PageHeader';
+import { DataTable } from '@/components/DataTable';
+import { TimestampCell } from '@/components/ui/timestamp-cell';
+import { DeleteDialog } from '@/components/ui/delete-dialog';
+import { useAppPermission } from '@/ee/lib/PermissionsContext';
+
+const BUILD_COMMAND = 'eoas build --channel production';
+
+const formatSize = (bytes: number) =>
+  bytes >= 1 << 20 ? `${(bytes / (1 << 20)).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
+
+const describeVersion = (build: BuildRecord) => {
+  if (!build.appVersion) return build.fileName;
+  return build.versionCode ? `${build.appVersion} (${build.versionCode})` : build.appVersion;
+};
+
+export const Builds = () => {
+  // Display gating only: the server re-checks the permission on its route.
+  const canDeleteBuilds = useAppPermission('update:publish', 'admin-only');
+  const { selectedAppId } = useSelectedApp();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [buildToDelete, setBuildToDelete] = useState<BuildRecord | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const buildsQuery = useQuery({
+    queryKey: ['builds', selectedAppId],
+    queryFn: () => api.getBuilds(),
+    enabled: !!selectedAppId,
+  });
+
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ title: 'Copied', description: `${what} copied to your clipboard.` });
+    } catch {
+      toast({ title: 'Copy failed', description: text, variant: 'destructive' });
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!buildToDelete) return;
+    setIsDeleting(true);
+    try {
+      await api.deleteBuild(buildToDelete.id);
+      queryClient.invalidateQueries({ queryKey: ['builds', selectedAppId] });
+      toast({
+        title: 'Build deleted',
+        description: 'Its share link no longer works.',
+      });
+      setBuildToDelete(null);
+    } catch (error) {
+      toast({ ...describeApiError(error, 'Delete failed'), variant: 'destructive' });
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  return (
+    <div className="w-full">
+      <PageHeader
+        title="Builds"
+        description={
+          <>
+            Release APKs uploaded from the CLI, each with a public install link you can share with
+            testers. Run{' '}
+            <button
+              type="button"
+              onClick={() => copy(BUILD_COMMAND, 'Command')}
+              className="rounded border bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground hover:bg-accent"
+              title="Copy command">
+              {BUILD_COMMAND}
+            </button>{' '}
+            in your Expo project to build and upload a new one.
+          </>
+        }
+      />
+
+      <DataTable
+        loading={buildsQuery.isLoading}
+        columns={[
+          {
+            header: 'Build',
+            id: 'build',
+            cell: ({ row }: { row: { original: BuildRecord } }) => (
+              <div className="min-w-0">
+                <div className="font-medium">{describeVersion(row.original)}</div>
+                {row.original.message && (
+                  <div className="max-w-md truncate text-xs text-muted-foreground">
+                    {row.original.message}
+                  </div>
+                )}
+              </div>
+            ),
+          },
+          {
+            header: 'Channel',
+            accessorKey: 'channel',
+            cell: ({ row }: { row: { original: BuildRecord } }) => (
+              <Badge variant="outline">{row.original.channel}</Badge>
+            ),
+          },
+          {
+            header: 'Runtime',
+            accessorKey: 'runtimeVersion',
+            cell: ({ row }: { row: { original: BuildRecord } }) => (
+              <span className="font-mono text-xs text-muted-foreground">
+                {row.original.runtimeVersion || '—'}
+              </span>
+            ),
+          },
+          {
+            header: 'Size',
+            accessorKey: 'size',
+            cell: ({ row }: { row: { original: BuildRecord } }) => (
+              <span className="whitespace-nowrap text-muted-foreground">
+                {formatSize(row.original.size)}
+              </span>
+            ),
+          },
+          {
+            header: 'Uploaded',
+            accessorKey: 'createdAt',
+            cell: ({ row }: { row: { original: BuildRecord } }) => (
+              <div>
+                <TimestampCell dateString={row.original.createdAt} compact />
+                {row.original.uploadedBy && (
+                  <div className="text-xs text-muted-foreground/70">
+                    by {row.original.uploadedBy}
+                  </div>
+                )}
+              </div>
+            ),
+          },
+          {
+            header: 'Share',
+            id: 'share',
+            cell: ({ row }: { row: { original: BuildRecord } }) => (
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => copy(row.original.shareUrl, 'Install link')}>
+                  <Copy className="h-3.5 w-3.5" /> Copy link
+                </Button>
+                <Button variant="ghost" size="sm" className="h-8 w-8 p-0" asChild>
+                  <a
+                    href={row.original.shareUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Open install page">
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                </Button>
+                <Button variant="ghost" size="sm" className="h-8 w-8 p-0" asChild>
+                  <a href={row.original.downloadUrl} rel="noreferrer" title="Download APK">
+                    <Download className="h-3.5 w-3.5" />
+                  </a>
+                </Button>
+              </div>
+            ),
+          },
+          ...(canDeleteBuilds
+            ? [
+                {
+                  header: '',
+                  id: 'actions',
+                  cell: ({ row }: { row: { original: BuildRecord } }) => (
+                    <div className="text-right">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setBuildToDelete(row.original)}
+                        className="h-8 w-8 p-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        title="Delete build">
+                        <Trash2 />
+                      </Button>
+                    </div>
+                  ),
+                },
+              ]
+            : []),
+        ]}
+        data={buildsQuery.data ?? []}
+        emptyMessage={`No builds yet. Run "${BUILD_COMMAND}" to upload a release APK.`}
+      />
+
+      <DeleteDialog
+        isOpen={!!buildToDelete}
+        onClose={() => setBuildToDelete(null)}
+        onConfirm={handleDelete}
+        isDeleting={isDeleting}
+        title="Delete build"
+        resourceName={buildToDelete ? describeVersion(buildToDelete) : undefined}
+        descriptionText="Its install link stops working immediately for everyone it was shared with. Devices that already installed the APK are not affected."
+        confirmButtonText="Delete build"
+        isDeletingButtonText="Deleting…"
+      />
+    </div>
+  );
+};

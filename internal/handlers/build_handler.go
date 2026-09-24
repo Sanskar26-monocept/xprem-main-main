@@ -1,0 +1,277 @@
+package handlers
+
+import (
+	"errors"
+	"fmt"
+	"html/template"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"strconv"
+	"xprem/internal/services"
+	"xprem/internal/store"
+	"xprem/internal/types"
+	"xprem/internal/validation"
+
+	"github.com/gorilla/mux"
+)
+
+// apkContentType is what makes Android offer to install the file instead of
+// saving it as an opaque blob.
+const apkContentType = "application/vnd.android.package-archive"
+
+type BuildHandler struct {
+	buildService   *services.BuildService
+	cliAuthService *services.CliAuthService
+}
+
+func NewBuildHandler(buildService *services.BuildService, cliAuthService *services.CliAuthService) *BuildHandler {
+	return &BuildHandler{buildService: buildService, cliAuthService: cliAuthService}
+}
+
+// BuildResponse is a build as the CLI and the dashboard receive it: the stored
+// record plus the two public links derived from its share token.
+type BuildResponse struct {
+	types.Build
+	ShareURL    string `json:"shareUrl"`
+	DownloadURL string `json:"downloadUrl"`
+}
+
+func NewBuildResponse(build types.Build) BuildResponse {
+	return BuildResponse{
+		Build:       build,
+		ShareURL:    services.BuildShareURL(build.ShareToken),
+		DownloadURL: services.BuildDownloadURL(build.ShareToken),
+	}
+}
+
+// UploadBuildHandler receives the raw APK bytes as the request body; what the
+// build is (channel, versions, message) travels in the query string so the
+// body can be streamed straight to disk.
+func (h *BuildHandler) UploadBuildHandler(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	platform, err := types.ParsePlatform(query.Get("platform"))
+	if err != nil {
+		RenderError(w, http.StatusBadRequest, "Invalid platform")
+		return
+	}
+	if maxSize := services.MaxBuildSize(); r.ContentLength > maxSize {
+		RenderError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("Build exceeds the maximum upload size of %d MB (BUILD_MAX_SIZE_MB)", maxSize>>20))
+		return
+	}
+
+	uploadedBy := ""
+	if credential := services.CliAuthFromContext(r.Context()); credential != nil {
+		uploadedBy = h.cliAuthService.KeyNameOf(r.Context(), *credential)
+	}
+	build, err := h.buildService.UploadBuild(r.Context(), services.UploadBuildParams{
+		AppId:          mux.Vars(r)["APP_ID"],
+		Platform:       platform,
+		Channel:        mux.Vars(r)["BRANCH"],
+		RuntimeVersion: query.Get("runtimeVersion"),
+		AppVersion:     query.Get("appVersion"),
+		VersionCode:    query.Get("versionCode"),
+		Message:        query.Get("message"),
+		CommitHash:     query.Get("commitHash"),
+		FileName:       query.Get("fileName"),
+		UploadedBy:     uploadedBy,
+	}, r.Body)
+	if err != nil {
+		RenderBuildError(w, err, "An internal error occurred while uploading the build.")
+		return
+	}
+	log.Printf("📦 [BUILD] Stored %s build %d of app %s for channel %s (%d bytes)", build.Platform, build.Id, build.AppId, build.Channel, build.Size)
+	RenderJSON(w, http.StatusCreated, NewBuildResponse(*build))
+}
+
+// SharedBuildPageHandler renders the public install page of a share link.
+func (h *BuildHandler) SharedBuildPageHandler(w http.ResponseWriter, r *http.Request) {
+	setShareHeaders(w)
+	build, err := h.buildService.GetSharedBuild(r.Context(), mux.Vars(r)["TOKEN"])
+	if err != nil {
+		status := http.StatusInternalServerError
+		if isBuildNotFound(err) || errors.Is(err, store.ErrNotSupportedInStatelessMode) {
+			status = http.StatusNotFound
+		} else {
+			log.Printf("⚠️  [BUILD] Share page lookup failed: %v", err)
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(status)
+		_ = shareNotFoundTemplate.Execute(w, nil)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	err = sharePageTemplate.Execute(w, sharePageData{
+		Build:       build,
+		Title:       buildTitle(build),
+		Size:        formatSize(build.Size),
+		Uploaded:    build.CreatedAt.UTC().Format("2 Jan 2006, 15:04 UTC"),
+		DownloadURL: services.BuildDownloadURL(build.ShareToken),
+	})
+	if err != nil {
+		log.Printf("⚠️  [BUILD] Share page render failed: %v", err)
+	}
+}
+
+// DownloadSharedBuildHandler streams the APK behind a share link. Range
+// requests are honored when the storage hands back a seekable file (local
+// bucket), so an interrupted download on a phone can resume.
+func (h *BuildHandler) DownloadSharedBuildHandler(w http.ResponseWriter, r *http.Request) {
+	setShareHeaders(w)
+	build, err := h.buildService.GetSharedBuild(r.Context(), mux.Vars(r)["TOKEN"])
+	if err != nil {
+		if isBuildNotFound(err) || errors.Is(err, store.ErrNotSupportedInStatelessMode) {
+			http.Error(w, "This link is invalid or has been revoked.", http.StatusNotFound)
+			return
+		}
+		log.Printf("⚠️  [BUILD] Download lookup failed: %v", err)
+		http.Error(w, "An internal error occurred.", http.StatusInternalServerError)
+		return
+	}
+	file, err := h.buildService.OpenBuildFile(r.Context(), build)
+	if err != nil {
+		log.Printf("⚠️  [BUILD] Could not open build %d of app %s: %v", build.Id, build.AppId, err)
+		http.Error(w, "The build file is unavailable.", http.StatusNotFound)
+		return
+	}
+	defer file.Reader.Close()
+
+	w.Header().Set("Content-Type", apkContentType)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": build.FileName}))
+	if seeker, ok := file.Reader.(io.ReadSeeker); ok {
+		http.ServeContent(w, r, build.FileName, build.CreatedAt, seeker)
+		return
+	}
+	w.Header().Set("Content-Length", strconv.FormatInt(build.Size, 10))
+	if r.Method == http.MethodHead {
+		return
+	}
+	if _, err := io.Copy(w, file.Reader); err != nil {
+		log.Printf("⚠️  [BUILD] Download of build %d interrupted: %v", build.Id, err)
+	}
+}
+
+// setShareHeaders keeps the token, which is the whole credential of a share
+// link, out of referrers, caches and search indexes.
+func setShareHeaders(w http.ResponseWriter) {
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+}
+
+func isBuildNotFound(err error) bool {
+	var notFound *store.ErrResourceNotFound
+	return errors.As(err, &notFound)
+}
+
+// RenderBuildError maps the build service's errors to API responses shared by
+// the CLI and dashboard routes.
+func RenderBuildError(w http.ResponseWriter, err error, fallback string) {
+	var valErr *validation.Error
+	switch {
+	case errors.As(err, &valErr):
+		RenderError(w, http.StatusBadRequest, valErr.Error())
+	case errors.Is(err, services.ErrBuildTooLarge):
+		RenderError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("Build exceeds the maximum upload size of %d MB (BUILD_MAX_SIZE_MB)", services.MaxBuildSize()>>20))
+	case errors.Is(err, store.ErrNotSupportedInStatelessMode):
+		RenderError(w, http.StatusNotImplemented, "Builds require the database control plane (DB_URL).")
+	case isBuildNotFound(err):
+		RenderError(w, http.StatusNotFound, err.Error())
+	default:
+		log.Printf("⚠️  [BUILD] %v", err)
+		RenderError(w, http.StatusInternalServerError, fallback)
+	}
+}
+
+func buildTitle(build *types.Build) string {
+	if build.AppName != "" {
+		return build.AppName
+	}
+	return build.FileName
+}
+
+func formatSize(size int64) string {
+	const mb = 1 << 20
+	if size >= mb {
+		return fmt.Sprintf("%.1f MB", float64(size)/mb)
+	}
+	return fmt.Sprintf("%d KB", (size+1023)/1024)
+}
+
+type sharePageData struct {
+	Build       *types.Build
+	Title       string
+	Size        string
+	Uploaded    string
+	DownloadURL string
+}
+
+const shareStyles = `
+:root { --bg:#f6f7f9; --card:#fff; --fg:#0f172a; --muted:#64748b; --border:#e2e8f0; --accent:#2563eb; --accent-fg:#fff; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#0b0f17; --card:#111827; --fg:#e5e7eb; --muted:#94a3b8; --border:#1f2937; --accent:#3b82f6; --accent-fg:#fff; }
+}
+* { box-sizing:border-box; }
+body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px;
+  background:var(--bg); color:var(--fg); font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+.card { width:100%; max-width:440px; background:var(--card); border:1px solid var(--border); border-radius:16px; padding:28px; }
+.badge { display:inline-block; font-size:12px; font-weight:600; letter-spacing:.02em; color:var(--muted);
+  border:1px solid var(--border); border-radius:999px; padding:2px 10px; }
+h1 { font-size:22px; margin:12px 0 4px; }
+.sub { color:var(--muted); margin:0 0 20px; }
+dl { display:grid; grid-template-columns:auto 1fr; gap:6px 16px; margin:0 0 24px; font-size:14px; }
+dt { color:var(--muted); }
+dd { margin:0; word-break:break-word; }
+.btn { display:block; text-align:center; text-decoration:none; background:var(--accent); color:var(--accent-fg);
+  font-weight:600; padding:14px; border-radius:10px; }
+.hint { color:var(--muted); font-size:13px; margin:16px 0 0; }
+`
+
+var sharePageTemplate = template.Must(template.New("share").Parse(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Install {{.Title}}</title>
+<style>` + shareStyles + `</style>
+</head>
+<body>
+<main class="card">
+  <span class="badge">Android · {{.Build.Channel}}</span>
+  <h1>{{.Title}}</h1>
+  <p class="sub">{{if .Build.Message}}{{.Build.Message}}{{else}}Release build{{end}}</p>
+  <dl>
+    {{if .Build.AppVersion}}<dt>Version</dt><dd>{{.Build.AppVersion}}{{if .Build.VersionCode}} ({{.Build.VersionCode}}){{end}}</dd>{{end}}
+    {{if .Build.RuntimeVersion}}<dt>Runtime</dt><dd>{{.Build.RuntimeVersion}}</dd>{{end}}
+    <dt>Size</dt><dd>{{.Size}}</dd>
+    <dt>Uploaded</dt><dd>{{.Uploaded}}</dd>
+    {{if .Build.CommitHash}}<dt>Commit</dt><dd>{{printf "%.12s" .Build.CommitHash}}</dd>{{end}}
+    <dt>File</dt><dd>{{.Build.FileName}}</dd>
+  </dl>
+  <a class="btn" href="{{.DownloadURL}}">Download APK</a>
+  <p class="hint">Open this page on your Android device. After the download, tap the file to install it; you may need to allow installs from your browser under “Install unknown apps”.</p>
+</main>
+</body>
+</html>`))
+
+var shareNotFoundTemplate = template.Must(template.New("share-not-found").Parse(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Link unavailable</title>
+<style>` + shareStyles + `</style>
+</head>
+<body>
+<main class="card">
+  <h1>Link unavailable</h1>
+  <p class="sub">This install link is invalid or has been revoked. Ask whoever shared it for a new one.</p>
+</main>
+</body>
+</html>`))
