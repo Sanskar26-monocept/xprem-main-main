@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CircleCheck, CircleX, Clock, Copy, Download, ExternalLink, Trash2 } from 'lucide-react';
-import { api, BuildRecord, describeApiError } from '@/lib/api';
+import { useQuery } from '@tanstack/react-query';
+import { CircleCheck, CircleX, Clock, Copy, Download, ExternalLink } from 'lucide-react';
+import { api, BuildRecord } from '@/lib/api';
 import { useSelectedApp } from '@/lib/SelectedAppContext';
 import { useSettings } from '@/lib/SettingsContext';
 import { formatRelativeTimestamp, formatTimestamp } from '@/lib/utils';
@@ -10,9 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/PageHeader';
 import { DataTable } from '@/components/DataTable';
-import { DeleteDialog } from '@/components/ui/delete-dialog';
 import { GitCommitLink } from '@/components/GitCommitLink';
-import { useAppPermission } from '@/ee/lib/PermissionsContext';
 import apple from '@/assets/apple.svg';
 import android from '@/assets/android.svg';
 
@@ -96,14 +94,9 @@ const PlatformIcon = ({
 );
 
 export const Builds = () => {
-  // Display gating only: the server re-checks the permission on its route.
-  const canDeleteBuilds = useAppPermission('update:publish', 'admin-only');
   const { selectedAppId } = useSelectedApp();
   const { CONTROL_PLANE_ENABLED } = useSettings();
   const { toast } = useToast();
-  const queryClient = useQueryClient();
-  const [buildToDelete, setBuildToDelete] = useState<BuildRecord | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
   const [platformFilter, setPlatformFilter] = useState<PlatformFilter>('all');
 
   const buildsQuery = useQuery({
@@ -130,24 +123,6 @@ export const Builds = () => {
       toast({ title: 'Copied', description: `${what} copied to your clipboard.` });
     } catch {
       toast({ title: 'Copy failed', description: text, variant: 'destructive' });
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!buildToDelete) return;
-    setIsDeleting(true);
-    try {
-      await api.deleteBuild(buildToDelete.id);
-      queryClient.invalidateQueries({ queryKey: ['builds', selectedAppId] });
-      toast({
-        title: 'Build deleted',
-        description: 'Its share link no longer works.',
-      });
-      setBuildToDelete(null);
-    } catch (error) {
-      toast({ ...describeApiError(error, 'Delete failed'), variant: 'destructive' });
-    } finally {
-      setIsDeleting(false);
     }
   };
 
@@ -230,11 +205,6 @@ export const Builds = () => {
                       </span>
                       <ExpiryLabel build={build} />
                     </div>
-                    {build.message && (
-                      <div className="mt-0.5 max-w-md truncate text-xs text-muted-foreground/70">
-                        {build.message}
-                      </div>
-                    )}
                   </div>
                 </div>
               );
@@ -329,26 +299,6 @@ export const Builds = () => {
                 </div>
               ),
           },
-          ...(canDeleteBuilds
-            ? [
-                {
-                  header: '',
-                  id: 'actions',
-                  cell: ({ row }: { row: { original: BuildRecord } }) => (
-                    <div className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setBuildToDelete(row.original)}
-                        className="h-8 w-8 p-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                        title="Delete build">
-                        <Trash2 />
-                      </Button>
-                    </div>
-                  ),
-                },
-              ]
-            : []),
         ]}
         data={visibleBuilds}
         emptyMessage={
@@ -356,18 +306,6 @@ export const Builds = () => {
             ? `No builds yet. Run "${BUILD_COMMAND}" to upload a release APK.`
             : `No ${PLATFORMS[platformFilter].label} builds yet.`
         }
-      />
-
-      <DeleteDialog
-        isOpen={!!buildToDelete}
-        onClose={() => setBuildToDelete(null)}
-        onConfirm={handleDelete}
-        isDeleting={isDeleting}
-        title="Delete build"
-        resourceName={buildToDelete ? describeVersion(buildToDelete) : undefined}
-        descriptionText="Its install link stops working immediately for everyone it was shared with. Devices that already installed the APK are not affected."
-        confirmButtonText="Delete build"
-        isDeletingButtonText="Deleting…"
       />
     </div>
   );
