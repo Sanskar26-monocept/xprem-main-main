@@ -157,8 +157,11 @@ export default class Build extends Command {
     Log.newLine();
     Log.log(`📱 Install link (share it with testers): ${build.shareUrl}`);
     Log.log(`⬇️  Direct APK download: ${build.downloadUrl}`);
+    if (build.expiresAt) {
+      Log.log(`⏳ Link expires: ${new Date(build.expiresAt).toLocaleString()}`);
+    }
     Log.gray(
-      'Anyone with the link can install the build. Delete it from the dashboard (Builds) to revoke the link.'
+      'Anyone with the link can install the build until it expires. Delete it from the dashboard (Builds) to revoke the link sooner.'
     );
   }
 

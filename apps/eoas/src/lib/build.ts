@@ -22,6 +22,8 @@ export type UploadedBuild = {
   size: number;
   shareUrl: string;
   downloadUrl: string;
+  // Absent from servers older than build expiry.
+  expiresAt?: string;
 };
 
 // findReleaseApk returns the APK the release build produced. With ABI splits

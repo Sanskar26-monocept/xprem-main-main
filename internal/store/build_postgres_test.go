@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 	"xprem/internal/database"
 	"xprem/internal/database/postgres/pgdb"
 	"xprem/internal/store"
@@ -31,6 +32,7 @@ func TestBuildLifecyclePostgres(t *testing.T) {
 		Size:           1024,
 		ShareToken:     strings.Repeat("a", 43),
 		UploadedBy:     "ci",
+		ExpiresAt:      time.Now().Add(15 * 24 * time.Hour).Truncate(time.Microsecond),
 	}
 	require.NoError(t, builds.InsertBuild(ctx, first))
 	assert.NotZero(t, first.Id)
@@ -45,6 +47,7 @@ func TestBuildLifecyclePostgres(t *testing.T) {
 		BlobHash:   strings.Repeat("A", 43),
 		Size:       1024,
 		ShareToken: strings.Repeat("b", 43),
+		ExpiresAt:  time.Now().Add(time.Hour),
 	}
 	require.NoError(t, builds.InsertBuild(ctx, second))
 
@@ -55,6 +58,7 @@ func TestBuildLifecyclePostgres(t *testing.T) {
 	assert.Empty(t, listed[0].AppVersion)
 	assert.Equal(t, "1.2.0", listed[1].AppVersion)
 	assert.Equal(t, "ci", listed[1].UploadedBy)
+	assert.True(t, first.ExpiresAt.Equal(listed[1].ExpiresAt), "expiry round-trips")
 
 	shared, err := builds.GetBuildByShareToken(ctx, first.ShareToken)
 	require.NoError(t, err)

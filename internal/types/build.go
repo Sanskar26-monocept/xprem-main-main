@@ -6,6 +6,8 @@ import "time"
 // so it can be installed from a share link. BlobHash names the file's
 // content-addressed object; ShareToken is the unguessable secret the public
 // install link carries, and the only thing that link can be resolved by.
+// Past ExpiresAt the link stops serving the file; the row stays so the build
+// is still listed.
 type Build struct {
 	Id             int64     `json:"id"`
 	AppId          string    `json:"appId"`
@@ -23,4 +25,10 @@ type Build struct {
 	ShareToken     string    `json:"-"`
 	UploadedBy     string    `json:"uploadedBy,omitempty"`
 	CreatedAt      time.Time `json:"createdAt"`
+	ExpiresAt      time.Time `json:"expiresAt"`
+}
+
+// IsExpired reports whether the build's share link has stopped working at now.
+func (b Build) IsExpired(now time.Time) bool {
+	return !now.Before(b.ExpiresAt)
 }

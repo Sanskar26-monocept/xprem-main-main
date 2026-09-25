@@ -13,6 +13,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 	"xprem/config"
 	"xprem/internal/bucket"
@@ -33,6 +34,10 @@ type BuildRepository interface {
 // defaultMaxBuildSizeMB bounds one upload when BUILD_MAX_SIZE_MB is unset.
 // Release APKs of React Native apps sit in the 20-150 MB range.
 const defaultMaxBuildSizeMB = 512
+
+// defaultBuildRetentionDays is how long a new build's share link works when
+// BUILD_RETENTION_DAYS is unset.
+const defaultBuildRetentionDays = 15
 
 // buildListLimit caps the dashboard listing; older builds stay installable
 // through their links, they just drop off the table.
@@ -73,6 +78,16 @@ func MaxBuildSize() int64 {
 		megabytes = defaultMaxBuildSizeMB
 	}
 	return megabytes << 20
+}
+
+// BuildRetention is how long after upload a build's share link keeps working,
+// from BUILD_RETENTION_DAYS.
+func BuildRetention() time.Duration {
+	days, err := strconv.Atoi(config.GetEnv("BUILD_RETENTION_DAYS"))
+	if err != nil || days <= 0 {
+		days = defaultBuildRetentionDays
+	}
+	return time.Duration(days) * 24 * time.Hour
 }
 
 // BuildShareURL is the public install page of a build. It is absolute, since
@@ -174,6 +189,7 @@ func (s *BuildService) UploadBuild(ctx context.Context, params UploadBuildParams
 		Size:           size,
 		ShareToken:     shareToken,
 		UploadedBy:     params.UploadedBy,
+		ExpiresAt:      time.Now().Add(BuildRetention()),
 	}
 	if err := s.buildRepo.InsertBuild(ctx, build); err != nil {
 		return nil, err

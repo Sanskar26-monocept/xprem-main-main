@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 	"xprem/internal/bucket"
 	"xprem/internal/store"
 	"xprem/internal/types"
@@ -64,6 +65,7 @@ func newBuildTestService(t *testing.T) (*BuildService, *fakeBuildRepo) {
 	t.Setenv("LOCAL_BUCKET_BASE_PATH", t.TempDir())
 	t.Setenv("BASE_URL", "https://ota.example.com/xprem")
 	t.Setenv("BUILD_MAX_SIZE_MB", "")
+	t.Setenv("BUILD_RETENTION_DAYS", "")
 	bucket.ResetBucketInstance()
 	t.Cleanup(bucket.ResetBucketInstance)
 	repo := &fakeBuildRepo{}
@@ -142,6 +144,33 @@ func TestUploadBuildStoresTheAPKAndMintsAShareLink(t *testing.T) {
 	stored, _ := io.ReadAll(file.Reader)
 	if !bytes.Equal(stored, apk) {
 		t.Error("stored bytes differ from the uploaded APK")
+	}
+}
+
+func TestUploadBuildExpiresAfterTheRetentionPeriod(t *testing.T) {
+	cases := []struct {
+		env  string
+		want time.Duration
+	}{
+		{"", 15 * 24 * time.Hour},
+		{"3", 3 * 24 * time.Hour},
+		{"not-a-number", 15 * 24 * time.Hour},
+	}
+	for _, tc := range cases {
+		service, _ := newBuildTestService(t)
+		t.Setenv("BUILD_RETENTION_DAYS", tc.env)
+
+		before := time.Now()
+		build, err := service.UploadBuild(context.Background(), androidParams(), bytes.NewReader(fakeAPK(t, "AndroidManifest.xml")))
+		if err != nil {
+			t.Fatalf("BUILD_RETENTION_DAYS=%q: upload failed: %v", tc.env, err)
+		}
+		if build.ExpiresAt.Before(before.Add(tc.want)) || build.ExpiresAt.After(time.Now().Add(tc.want)) {
+			t.Errorf("BUILD_RETENTION_DAYS=%q: expires at %v, want %v after upload", tc.env, build.ExpiresAt, tc.want)
+		}
+		if build.IsExpired(time.Now()) || !build.IsExpired(build.ExpiresAt) {
+			t.Errorf("BUILD_RETENTION_DAYS=%q: expiry boundary is wrong", tc.env)
+		}
 	}
 }
 

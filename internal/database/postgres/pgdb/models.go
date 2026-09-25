@@ -100,6 +100,7 @@ type Build struct {
 	ShareToken     string             `json:"share_token"`
 	UploadedBy     *string            `json:"uploaded_by"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
 }
 
 type BundlePatch struct {

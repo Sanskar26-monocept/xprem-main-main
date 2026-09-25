@@ -1260,7 +1260,7 @@ func (q *Queries) GetBranchesByAppID(ctx context.Context, appID pgtype.UUID) ([]
 const getBuildByShareToken = `-- name: GetBuildByShareToken :one
 SELECT b.id, b.app_id, b.platform, b.channel, b.runtime_version, b.app_version, b.version_code,
        b.message, b.commit_hash, b.file_name, b.blob_hash, b.size, b.share_token, b.uploaded_by,
-       b.created_at, a.name AS app_name
+       b.created_at, b.expires_at, a.name AS app_name
 FROM builds b
 JOIN apps a ON a.id = b.app_id
 WHERE b.share_token = $1
@@ -1282,6 +1282,7 @@ type GetBuildByShareTokenRow struct {
 	ShareToken     string             `json:"share_token"`
 	UploadedBy     *string            `json:"uploaded_by"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
 	AppName        string             `json:"app_name"`
 }
 
@@ -1304,6 +1305,7 @@ func (q *Queries) GetBuildByShareToken(ctx context.Context, shareToken string) (
 		&i.ShareToken,
 		&i.UploadedBy,
 		&i.CreatedAt,
+		&i.ExpiresAt,
 		&i.AppName,
 	)
 	return i, err
@@ -1311,7 +1313,8 @@ func (q *Queries) GetBuildByShareToken(ctx context.Context, shareToken string) (
 
 const getBuildsByAppID = `-- name: GetBuildsByAppID :many
 SELECT id, app_id, platform, channel, runtime_version, app_version, version_code,
-       message, commit_hash, file_name, blob_hash, size, share_token, uploaded_by, created_at
+       message, commit_hash, file_name, blob_hash, size, share_token, uploaded_by, created_at,
+       expires_at
 FROM builds
 WHERE app_id = $1
 ORDER BY created_at DESC, id DESC
@@ -1348,6 +1351,7 @@ func (q *Queries) GetBuildsByAppID(ctx context.Context, arg GetBuildsByAppIDPara
 			&i.ShareToken,
 			&i.UploadedBy,
 			&i.CreatedAt,
+			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -3354,31 +3358,33 @@ func (q *Queries) InsertBranch(ctx context.Context, arg InsertBranchParams) (int
 const insertBuild = `-- name: InsertBuild :one
 INSERT INTO builds (
     app_id, platform, channel, runtime_version, app_version, version_code,
-    message, commit_hash, file_name, blob_hash, size, share_token, uploaded_by
+    message, commit_hash, file_name, blob_hash, size, share_token, uploaded_by, expires_at
 )
 VALUES (
     $1, $2, $3,
     $4, $5, $6,
     $7, $8, $9,
-    $10, $11, $12, $13
+    $10, $11, $12, $13,
+    $14
 )
 RETURNING id, created_at
 `
 
 type InsertBuildParams struct {
-	AppID          pgtype.UUID `json:"app_id"`
-	Platform       string      `json:"platform"`
-	Channel        string      `json:"channel"`
-	RuntimeVersion *string     `json:"runtime_version"`
-	AppVersion     *string     `json:"app_version"`
-	VersionCode    *string     `json:"version_code"`
-	Message        *string     `json:"message"`
-	CommitHash     *string     `json:"commit_hash"`
-	FileName       string      `json:"file_name"`
-	BlobHash       string      `json:"blob_hash"`
-	Size           int64       `json:"size"`
-	ShareToken     string      `json:"share_token"`
-	UploadedBy     *string     `json:"uploaded_by"`
+	AppID          pgtype.UUID        `json:"app_id"`
+	Platform       string             `json:"platform"`
+	Channel        string             `json:"channel"`
+	RuntimeVersion *string            `json:"runtime_version"`
+	AppVersion     *string            `json:"app_version"`
+	VersionCode    *string            `json:"version_code"`
+	Message        *string            `json:"message"`
+	CommitHash     *string            `json:"commit_hash"`
+	FileName       string             `json:"file_name"`
+	BlobHash       string             `json:"blob_hash"`
+	Size           int64              `json:"size"`
+	ShareToken     string             `json:"share_token"`
+	UploadedBy     *string            `json:"uploaded_by"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
 }
 
 type InsertBuildRow struct {
@@ -3401,6 +3407,7 @@ func (q *Queries) InsertBuild(ctx context.Context, arg InsertBuildParams) (Inser
 		arg.Size,
 		arg.ShareToken,
 		arg.UploadedBy,
+		arg.ExpiresAt,
 	)
 	var i InsertBuildRow
 	err := row.Scan(&i.ID, &i.CreatedAt)

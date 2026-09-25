@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, Download, ExternalLink, Trash2 } from 'lucide-react';
+import { CircleCheck, CircleX, Clock, Copy, Download, ExternalLink, Trash2 } from 'lucide-react';
 import { api, BuildRecord, describeApiError } from '@/lib/api';
 import { useSelectedApp } from '@/lib/SelectedAppContext';
 import { useSettings } from '@/lib/SettingsContext';
@@ -31,6 +31,53 @@ const formatSize = (bytes: number) =>
 const describeVersion = (build: BuildRecord) => {
   if (!build.appVersion) return build.fileName;
   return build.versionCode ? `${build.appVersion} (${build.versionCode})` : build.appVersion;
+};
+
+// Links in their last two days are flagged so testers can be sent a new build
+// before the old one stops installing.
+const EXPIRING_SOON_MS = 2 * 24 * 60 * 60 * 1000;
+
+type Availability = 'available' | 'expiring' | 'expired' | 'unknown';
+
+// The page can stay open past a build's expiry, so the server's flag is
+// rechecked against the clock. A server from before build expiry sends no
+// expiresAt; its links never expire, but claiming "Available" would imply
+// a deadline the page cannot show.
+const availabilityOf = (build: BuildRecord): Availability => {
+  if (!build.expiresAt) return 'unknown';
+  const remaining = new Date(build.expiresAt).getTime() - Date.now();
+  if (build.expired || remaining <= 0) return 'expired';
+  return remaining <= EXPIRING_SOON_MS ? 'expiring' : 'available';
+};
+
+// The status mark leading each row, like the one on an EAS build.
+const STATUS = {
+  available: {
+    label: 'Available',
+    icon: CircleCheck,
+    className: 'text-emerald-600 dark:text-emerald-400',
+  },
+  expiring: { label: 'Expires soon', icon: Clock, className: 'text-amber-600 dark:text-amber-400' },
+  expired: { label: 'Expired', icon: CircleX, className: 'text-muted-foreground' },
+  unknown: { label: 'Uploaded', icon: CircleCheck, className: 'text-muted-foreground' },
+} as const;
+
+// "Expires in 13 days" or "Expired": the second half of a row's meta line.
+const ExpiryLabel = ({ build }: { build: BuildRecord }) => {
+  const state = availabilityOf(build);
+  if (state === 'unknown') return null;
+  const expired = state === 'expired';
+  const Icon = expired ? CircleX : Clock;
+  return (
+    <span
+      className={`flex items-center gap-1 whitespace-nowrap ${
+        state === 'expiring' ? 'text-amber-600 dark:text-amber-400' : ''
+      }`}
+      title={formatTimestamp(build.expiresAt, true) ?? undefined}>
+      <Icon className="h-3.5 w-3.5" />
+      {expired ? 'Expired' : `Expires ${formatRelativeTimestamp(build.expiresAt)}`}
+    </span>
+  );
 };
 
 // Height only: the Apple mark is 814x1000, so forcing it square stretches it.
@@ -111,7 +158,7 @@ export const Builds = () => {
         description={
           <>
             Release APKs uploaded from the CLI, each with a public install link you can share with
-            testers. Run{' '}
+            testers until it expires (15 days after upload by default). Run{' '}
             <button
               type="button"
               onClick={() => copy(BUILD_COMMAND, 'Command')}
@@ -156,25 +203,38 @@ export const Builds = () => {
             id: 'build',
             cell: ({ row }: { row: { original: BuildRecord } }) => {
               const build = row.original;
+              const status = STATUS[availabilityOf(build)];
               return (
                 <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-muted/40">
-                    <PlatformIcon platform={build.platform} className="h-4" />
-                  </div>
+                  <status.icon
+                    className={`h-6 w-6 shrink-0 ${status.className}`}
+                    aria-label={status.label}
+                  />
                   <div className="min-w-0">
-                    <div className="flex items-baseline gap-2">
+                    <div className="flex items-center gap-2" title={build.fileName}>
+                      <PlatformIcon platform={build.platform} className="h-3.5" />
                       <span className="whitespace-nowrap font-medium">
                         {PLATFORMS[build.platform].label} build
                       </span>
-                      <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
-                        {build.appVersion ? `v${describeVersion(build)}` : build.fileName}
+                      {build.appVersion && (
+                        <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                          v{describeVersion(build)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
+                      <span
+                        className="whitespace-nowrap"
+                        title={formatTimestamp(build.createdAt, true) ?? undefined}>
+                        {formatRelativeTimestamp(build.createdAt)}
                       </span>
+                      <ExpiryLabel build={build} />
                     </div>
-                    <div
-                      className="max-w-md truncate text-xs text-muted-foreground"
-                      title={build.message ? build.fileName : undefined}>
-                      {build.message || build.fileName}
-                    </div>
+                    {build.message && (
+                      <div className="mt-0.5 max-w-md truncate text-xs text-muted-foreground/70">
+                        {build.message}
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -239,30 +299,35 @@ export const Builds = () => {
           {
             header: 'Share',
             id: 'share',
-            cell: ({ row }: { row: { original: BuildRecord } }) => (
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => copy(row.original.shareUrl, 'Install link')}>
-                  <Copy className="h-3.5 w-3.5" /> Copy link
-                </Button>
-                <Button variant="ghost" size="sm" className="h-8 w-8 p-0" asChild>
-                  <a
-                    href={row.original.shareUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    title="Open install page">
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                </Button>
-                <Button variant="ghost" size="sm" className="h-8 w-8 p-0" asChild>
-                  <a href={row.original.downloadUrl} rel="noreferrer" title="Download APK">
-                    <Download className="h-3.5 w-3.5" />
-                  </a>
-                </Button>
-              </div>
-            ),
+            cell: ({ row }: { row: { original: BuildRecord } }) =>
+              availabilityOf(row.original) === 'expired' ? (
+                <span className="whitespace-nowrap text-xs text-muted-foreground/70">
+                  Link no longer works
+                </span>
+              ) : (
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => copy(row.original.shareUrl, 'Install link')}>
+                    <Copy className="h-3.5 w-3.5" /> Copy link
+                  </Button>
+                  <Button variant="ghost" size="sm" className="h-8 w-8 p-0" asChild>
+                    <a
+                      href={row.original.shareUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Open install page">
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </Button>
+                  <Button variant="ghost" size="sm" className="h-8 w-8 p-0" asChild>
+                    <a href={row.original.downloadUrl} rel="noreferrer" title="Download APK">
+                      <Download className="h-3.5 w-3.5" />
+                    </a>
+                  </Button>
+                </div>
+              ),
           },
           ...(canDeleteBuilds
             ? [

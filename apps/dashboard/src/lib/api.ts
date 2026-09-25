@@ -701,7 +701,8 @@ export type CreateApiKeyResponse = {
 
 // A native binary uploaded by `eoas build` (/builds, control-plane only).
 // shareUrl is the public install page: anyone holding it can download the
-// APK, and deleting the build is what revokes it.
+// APK until expiresAt, and deleting the build revokes it sooner. expired is
+// the server's verdict at the time of the request.
 export type BuildRecord = {
   id: number;
   appId: string;
@@ -716,6 +717,9 @@ export type BuildRecord = {
   size: number;
   uploadedBy?: string;
   createdAt: string;
+  // Absent from servers older than build expiry.
+  expiresAt?: string;
+  expired?: boolean;
   shareUrl: string;
   downloadUrl: string;
 };

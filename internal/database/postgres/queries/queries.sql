@@ -2575,19 +2575,21 @@ ORDER BY s.id DESC;
 -- name: InsertBuild :one
 INSERT INTO builds (
     app_id, platform, channel, runtime_version, app_version, version_code,
-    message, commit_hash, file_name, blob_hash, size, share_token, uploaded_by
+    message, commit_hash, file_name, blob_hash, size, share_token, uploaded_by, expires_at
 )
 VALUES (
     sqlc.arg('app_id'), sqlc.arg('platform'), sqlc.arg('channel'),
     sqlc.narg('runtime_version'), sqlc.narg('app_version'), sqlc.narg('version_code'),
     sqlc.narg('message'), sqlc.narg('commit_hash'), sqlc.arg('file_name'),
-    sqlc.arg('blob_hash'), sqlc.arg('size'), sqlc.arg('share_token'), sqlc.narg('uploaded_by')
+    sqlc.arg('blob_hash'), sqlc.arg('size'), sqlc.arg('share_token'), sqlc.narg('uploaded_by'),
+    sqlc.arg('expires_at')
 )
 RETURNING id, created_at;
 
 -- name: GetBuildsByAppID :many
 SELECT id, app_id, platform, channel, runtime_version, app_version, version_code,
-       message, commit_hash, file_name, blob_hash, size, share_token, uploaded_by, created_at
+       message, commit_hash, file_name, blob_hash, size, share_token, uploaded_by, created_at,
+       expires_at
 FROM builds
 WHERE app_id = $1
 ORDER BY created_at DESC, id DESC
@@ -2596,7 +2598,7 @@ LIMIT sqlc.arg('max_rows');
 -- name: GetBuildByShareToken :one
 SELECT b.id, b.app_id, b.platform, b.channel, b.runtime_version, b.app_version, b.version_code,
        b.message, b.commit_hash, b.file_name, b.blob_hash, b.size, b.share_token, b.uploaded_by,
-       b.created_at, a.name AS app_name
+       b.created_at, b.expires_at, a.name AS app_name
 FROM builds b
 JOIN apps a ON a.id = b.app_id
 WHERE b.share_token = $1;

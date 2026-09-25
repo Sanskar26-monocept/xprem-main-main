@@ -10,6 +10,7 @@ import (
 	"xprem/internal/types"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type PostgresBuildStore struct {
@@ -39,6 +40,7 @@ func (s *PostgresBuildStore) InsertBuild(ctx context.Context, build *types.Build
 		Size:           build.Size,
 		ShareToken:     build.ShareToken,
 		UploadedBy:     nilIfEmpty(build.UploadedBy),
+		ExpiresAt:      pgtype.Timestamptz{Time: build.ExpiresAt.UTC(), Valid: true},
 	})
 	if err != nil {
 		return fmt.Errorf("failed to insert build: %w", err)
@@ -74,6 +76,7 @@ func (s *PostgresBuildStore) GetBuilds(ctx context.Context, appId string, limit 
 			ShareToken:     row.ShareToken,
 			UploadedBy:     derefString(row.UploadedBy),
 			CreatedAt:      row.CreatedAt.Time,
+			ExpiresAt:      row.ExpiresAt.Time,
 		}
 	}
 	return builds, nil
@@ -104,6 +107,7 @@ func (s *PostgresBuildStore) GetBuildByShareToken(ctx context.Context, shareToke
 		ShareToken:     row.ShareToken,
 		UploadedBy:     derefString(row.UploadedBy),
 		CreatedAt:      row.CreatedAt.Time,
+		ExpiresAt:      row.ExpiresAt.Time,
 	}, nil
 }
 

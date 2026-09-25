@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"time"
 	"xprem/internal/services"
 	"xprem/internal/store"
 	"xprem/internal/types"
@@ -31,11 +32,13 @@ func NewBuildHandler(buildService *services.BuildService, cliAuthService *servic
 }
 
 // BuildResponse is a build as the CLI and the dashboard receive it: the stored
-// record plus the two public links derived from its share token.
+// record plus the two public links derived from its share token, and whether
+// those links have expired by the server's clock.
 type BuildResponse struct {
 	types.Build
 	ShareURL    string `json:"shareUrl"`
 	DownloadURL string `json:"downloadUrl"`
+	Expired     bool   `json:"expired"`
 }
 
 func NewBuildResponse(build types.Build) BuildResponse {
@@ -43,6 +46,7 @@ func NewBuildResponse(build types.Build) BuildResponse {
 		Build:       build,
 		ShareURL:    services.BuildShareURL(build.ShareToken),
 		DownloadURL: services.BuildDownloadURL(build.ShareToken),
+		Expired:     build.IsExpired(time.Now()),
 	}
 }
 
@@ -103,14 +107,22 @@ func (h *BuildHandler) SharedBuildPageHandler(w http.ResponseWriter, r *http.Req
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	err = sharePageTemplate.Execute(w, sharePageData{
+	data := sharePageData{
 		Build:       build,
 		Title:       buildTitle(build),
 		Platform:    platformLabel(build.Platform),
 		Size:        formatSize(build.Size),
-		Uploaded:    build.CreatedAt.UTC().Format("2 Jan 2006, 15:04 UTC"),
+		Uploaded:    formatShareTime(build.CreatedAt),
+		Expires:     formatShareTime(build.ExpiresAt),
 		DownloadURL: services.BuildDownloadURL(build.ShareToken),
-	})
+	}
+	if build.IsExpired(time.Now()) {
+		// 410 rather than 404: the link was real, it has run out.
+		w.WriteHeader(http.StatusGone)
+		err = shareExpiredTemplate.Execute(w, data)
+	} else {
+		err = sharePageTemplate.Execute(w, data)
+	}
 	if err != nil {
 		log.Printf("⚠️  [BUILD] Share page render failed: %v", err)
 	}
@@ -129,6 +141,10 @@ func (h *BuildHandler) DownloadSharedBuildHandler(w http.ResponseWriter, r *http
 		}
 		log.Printf("⚠️  [BUILD] Download lookup failed: %v", err)
 		http.Error(w, "An internal error occurred.", http.StatusInternalServerError)
+		return
+	}
+	if build.IsExpired(time.Now()) {
+		http.Error(w, "This link has expired.", http.StatusGone)
 		return
 	}
 	file, err := h.buildService.OpenBuildFile(r.Context(), build)
@@ -202,6 +218,10 @@ func platformLabel(platform types.Platform) string {
 	return "Android"
 }
 
+func formatShareTime(t time.Time) string {
+	return t.UTC().Format("2 Jan 2006, 15:04 UTC")
+}
+
 func formatSize(size int64) string {
 	const mb = 1 << 20
 	if size >= mb {
@@ -216,6 +236,7 @@ type sharePageData struct {
 	Platform    string
 	Size        string
 	Uploaded    string
+	Expires     string
 	DownloadURL string
 }
 
@@ -259,11 +280,30 @@ var sharePageTemplate = template.Must(template.New("share").Parse(`<!doctype htm
     {{if .Build.RuntimeVersion}}<dt>Runtime</dt><dd>{{.Build.RuntimeVersion}}</dd>{{end}}
     <dt>Size</dt><dd>{{.Size}}</dd>
     <dt>Uploaded</dt><dd>{{.Uploaded}}</dd>
+    <dt>Link expires</dt><dd>{{.Expires}}</dd>
     {{if .Build.CommitHash}}<dt>Commit</dt><dd>{{printf "%.12s" .Build.CommitHash}}</dd>{{end}}
     <dt>File</dt><dd>{{.Build.FileName}}</dd>
   </dl>
   <a class="btn" href="{{.DownloadURL}}">Download APK</a>
   <p class="hint">Open this page on your Android device. After the download, tap the file to install it; you may need to allow installs from your browser under “Install unknown apps”.</p>
+</main>
+</body>
+</html>`))
+
+var shareExpiredTemplate = template.Must(template.New("share-expired").Parse(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Link expired</title>
+<style>` + shareStyles + `</style>
+</head>
+<body>
+<main class="card">
+  <span class="badge">{{.Platform}} · {{.Build.Channel}}</span>
+  <h1>Link expired</h1>
+  <p class="sub">This install link for {{.Title}} expired on {{.Expires}}. Ask whoever shared it for a new build.</p>
 </main>
 </body>
 </html>`))
