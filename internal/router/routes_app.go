@@ -100,6 +100,8 @@ func registerAppRoutes(
 		AnyViewer())
 	app.route(http.MethodGet, "/builds/{BUILD_ID}/contents", container.BuildsHandler.GetBuildContentsHandler,
 		AnyViewer())
+	app.route(http.MethodGet, "/builds/{BUILD_ID}/projectFiles", container.BuildsHandler.GetBuildProjectFilesHandler,
+		AnyViewer())
 	app.route(http.MethodDelete, "/builds/{BUILD_ID}", container.BuildsHandler.DeleteBuildHandler,
 		NeedsPermission(rbac.PermUpdatePublish, rbac.FallbackAdminOnly))
 

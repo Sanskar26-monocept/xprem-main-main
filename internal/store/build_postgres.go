@@ -13,6 +13,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// ErrProjectFilesRecorded refuses a second project listing for a build.
+var ErrProjectFilesRecorded = errors.New("the build's project files are already recorded")
+
 type PostgresBuildStore struct {
 	engine *database.Engine
 }
@@ -99,6 +102,42 @@ func (s *PostgresBuildStore) GetBuildByShareToken(ctx context.Context, shareToke
 	return buildFromAppRow(row), nil
 }
 
+// SetBuildProjectFiles records the project listing of a build once;
+// ErrProjectFilesRecorded when it already has one.
+func (s *PostgresBuildStore) SetBuildProjectFiles(ctx context.Context, appId string, buildId int64, files []string) error {
+	tag, err := s.engine.Queries.SetBuildProjectFiles(ctx, pgdb.SetBuildProjectFilesParams{
+		ProjectFiles: files,
+		AppID:        ToPgUUID(appId),
+		ID:           buildId,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to store the project files: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		if _, err := s.GetBuildProjectFiles(ctx, appId, buildId); err != nil {
+			return err
+		}
+		return ErrProjectFilesRecorded
+	}
+	return nil
+}
+
+// GetBuildProjectFiles returns the project listing of a build, nil when none
+// was recorded.
+func (s *PostgresBuildStore) GetBuildProjectFiles(ctx context.Context, appId string, buildId int64) ([]string, error) {
+	files, err := s.engine.Queries.GetBuildProjectFiles(ctx, pgdb.GetBuildProjectFilesParams{
+		AppID: ToPgUUID(appId),
+		ID:    buildId,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, &ErrResourceNotFound{Resource: "build", Identifier: strconv.FormatInt(buildId, 10)}
+		}
+		return nil, fmt.Errorf("failed to read the project files: %w", err)
+	}
+	return files, nil
+}
+
 func (s *PostgresBuildStore) DeleteBuild(ctx context.Context, appId string, buildId int64) error {
 	tag, err := s.engine.Queries.DeleteBuildByID(ctx, pgdb.DeleteBuildByIDParams{
 		AppID: ToPgUUID(appId),
@@ -116,7 +155,7 @@ func (s *PostgresBuildStore) DeleteBuild(ctx context.Context, appId string, buil
 // buildFromAppRow maps a build joined with its app's name; GetBuildByIDRow
 // converts to it, having the same columns.
 func buildFromAppRow(row pgdb.GetBuildByShareTokenRow) *types.Build {
-	build := buildFromRow(pgdb.Build{
+	build := buildFromRow(pgdb.GetBuildsByAppIDRow{
 		ID:              row.ID,
 		AppID:           row.AppID,
 		Platform:        row.Platform,
@@ -144,7 +183,7 @@ func buildFromAppRow(row pgdb.GetBuildByShareTokenRow) *types.Build {
 	return &build
 }
 
-func buildFromRow(row pgdb.Build, appName string) types.Build {
+func buildFromRow(row pgdb.GetBuildsByAppIDRow, appName string) types.Build {
 	return types.Build{
 		Id:             row.ID,
 		AppId:          row.AppID.String(),

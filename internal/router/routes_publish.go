@@ -34,6 +34,9 @@ func registerPublishRoutes(r *mux.Router, container *AppContainer) {
 	// like a publish to that branch.
 	publish.route(http.MethodPost, "/uploadBuild/{BRANCH}", container.BuildHandler.UploadBuildHandler,
 		apikeyrestrictions.ActionPublish)
+	// The listing of the project the build was made from, sent right after it.
+	publish.route(http.MethodPost, "/uploadBuild/{BRANCH}/{BUILD_ID}/projectFiles", container.BuildHandler.UploadBuildProjectFilesHandler,
+		apikeyrestrictions.ActionPublish)
 
 	// The local-bucket file upload names no branch in its path; the branch is
 	// a claim of the signed token minted by the upload-url request above.

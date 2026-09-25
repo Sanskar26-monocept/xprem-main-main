@@ -43,6 +43,7 @@ import {
 } from '@/pages/Builds/format';
 import { ExpiryLabel, PlatformIcon } from '@/pages/Builds/components';
 import { ApkContents } from './ApkContents';
+import { ProjectFiles } from './ProjectFiles';
 
 const shortHash = (hash: string) => hash.slice(0, 7);
 
@@ -276,6 +277,9 @@ const DetailsSheet = ({
               ))}
             </tbody>
           </table>
+        </div>
+        <div className="mt-8">
+          <ProjectFiles buildId={build.id} />
         </div>
       </SheetContent>
     </Sheet>

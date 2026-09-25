@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -134,6 +135,34 @@ func parseBuildDetails(query url.Values) (types.BuildDetails, error) {
 	return details, nil
 }
 
+// maxProjectFilesBody bounds the JSON listing of a build's project files.
+const maxProjectFilesBody = 8 << 20
+
+// UploadBuildProjectFilesHandler attaches the list of files of the project a
+// build was made from. The CLI sends it right after the upload, on the same
+// channel, so the same API key rules apply.
+func (h *BuildHandler) UploadBuildProjectFilesHandler(w http.ResponseWriter, r *http.Request) {
+	rawId := mux.Vars(r)["BUILD_ID"]
+	if err := validation.NumericID("buildId", rawId); err != nil {
+		RenderError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	buildId, _ := strconv.ParseInt(rawId, 10, 64)
+	var body struct {
+		Files []string `json:"files"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxProjectFilesBody)).Decode(&body); err != nil {
+		RenderError(w, http.StatusBadRequest, "Invalid body: expected {\"files\": [\"path\", ...]}")
+		return
+	}
+	err := h.buildService.SetBuildProjectFiles(r.Context(), mux.Vars(r)["APP_ID"], mux.Vars(r)["BRANCH"], buildId, body.Files)
+	if err != nil {
+		RenderBuildError(w, err, "An internal error occurred while storing the project files.")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // SharedBuildPageHandler renders the public install page of a share link.
 func (h *BuildHandler) SharedBuildPageHandler(w http.ResponseWriter, r *http.Request) {
 	setShareHeaders(w)
@@ -237,6 +266,8 @@ func RenderBuildError(w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.As(err, &valErr):
 		RenderError(w, http.StatusBadRequest, valErr.Error())
+	case errors.Is(err, store.ErrProjectFilesRecorded):
+		RenderError(w, http.StatusConflict, "This build's project files are already recorded.")
 	case errors.Is(err, services.ErrBuildTooLarge):
 		RenderError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("Build exceeds the maximum upload size of %d MB (BUILD_MAX_SIZE_MB)", services.MaxBuildSize()>>20))
 	case errors.Is(err, store.ErrNotSupportedInStatelessMode):

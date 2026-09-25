@@ -108,6 +108,7 @@ type Build struct {
 	CliVersion      *string            `json:"cli_version"`
 	BuildHost       *string            `json:"build_host"`
 	BuildDurationMs *int64             `json:"build_duration_ms"`
+	ProjectFiles    []string           `json:"project_files"`
 }
 
 type BundlePatch struct {

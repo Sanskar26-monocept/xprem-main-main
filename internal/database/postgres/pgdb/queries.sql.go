@@ -1402,6 +1402,24 @@ func (q *Queries) GetBuildByShareToken(ctx context.Context, shareToken string) (
 	return i, err
 }
 
+const getBuildProjectFiles = `-- name: GetBuildProjectFiles :one
+SELECT project_files
+FROM builds
+WHERE app_id = $1 AND id = $2
+`
+
+type GetBuildProjectFilesParams struct {
+	AppID pgtype.UUID `json:"app_id"`
+	ID    int64       `json:"id"`
+}
+
+func (q *Queries) GetBuildProjectFiles(ctx context.Context, arg GetBuildProjectFilesParams) ([]string, error) {
+	row := q.db.QueryRow(ctx, getBuildProjectFiles, arg.AppID, arg.ID)
+	var project_files []string
+	err := row.Scan(&project_files)
+	return project_files, err
+}
+
 const getBuildsByAppID = `-- name: GetBuildsByAppID :many
 SELECT id, app_id, platform, channel, runtime_version, app_version, version_code,
        message, commit_hash, file_name, blob_hash, size, share_token, uploaded_by, created_at,
@@ -1418,15 +1436,41 @@ type GetBuildsByAppIDParams struct {
 	MaxRows int32       `json:"max_rows"`
 }
 
-func (q *Queries) GetBuildsByAppID(ctx context.Context, arg GetBuildsByAppIDParams) ([]Build, error) {
+type GetBuildsByAppIDRow struct {
+	ID              int64              `json:"id"`
+	AppID           pgtype.UUID        `json:"app_id"`
+	Platform        string             `json:"platform"`
+	Channel         string             `json:"channel"`
+	RuntimeVersion  *string            `json:"runtime_version"`
+	AppVersion      *string            `json:"app_version"`
+	VersionCode     *string            `json:"version_code"`
+	Message         *string            `json:"message"`
+	CommitHash      *string            `json:"commit_hash"`
+	FileName        string             `json:"file_name"`
+	BlobHash        string             `json:"blob_hash"`
+	Size            int64              `json:"size"`
+	ShareToken      string             `json:"share_token"`
+	UploadedBy      *string            `json:"uploaded_by"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	BuildProfile    *string            `json:"build_profile"`
+	GitBranch       *string            `json:"git_branch"`
+	GitDirty        *bool              `json:"git_dirty"`
+	SdkVersion      *string            `json:"sdk_version"`
+	CliVersion      *string            `json:"cli_version"`
+	BuildHost       *string            `json:"build_host"`
+	BuildDurationMs *int64             `json:"build_duration_ms"`
+}
+
+func (q *Queries) GetBuildsByAppID(ctx context.Context, arg GetBuildsByAppIDParams) ([]GetBuildsByAppIDRow, error) {
 	rows, err := q.db.Query(ctx, getBuildsByAppID, arg.AppID, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Build
+	var items []GetBuildsByAppIDRow
 	for rows.Next() {
-		var i Build
+		var i GetBuildsByAppIDRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.AppID,
@@ -5967,6 +6011,23 @@ func (q *Queries) SetBranchProtected(ctx context.Context, arg SetBranchProtected
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setBuildProjectFiles = `-- name: SetBuildProjectFiles :execresult
+UPDATE builds
+SET project_files = $1::TEXT[]
+WHERE app_id = $2 AND id = $3 AND project_files IS NULL
+`
+
+type SetBuildProjectFilesParams struct {
+	ProjectFiles []string    `json:"project_files"`
+	AppID        pgtype.UUID `json:"app_id"`
+	ID           int64       `json:"id"`
+}
+
+// Write-once: a listing already recorded is never replaced.
+func (q *Queries) SetBuildProjectFiles(ctx context.Context, arg SetBuildProjectFilesParams) (pgconn.CommandTag, error) {
+	return q.db.Exec(ctx, setBuildProjectFiles, arg.ProjectFiles, arg.AppID, arg.ID)
 }
 
 const setBundlePatchRunning = `-- name: SetBundlePatchRunning :execrows

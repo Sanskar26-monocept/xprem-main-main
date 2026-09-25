@@ -1,10 +1,18 @@
 /* eslint-disable node/no-sync */
+import { spawnSync } from 'child_process';
 import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { RELEASE_APK_DIR, buildUploadUrl, findReleaseApkAsync, formatSize } from '../build';
+import {
+  RELEASE_APK_DIR,
+  buildUploadUrl,
+  findReleaseApkAsync,
+  formatSize,
+  listProjectFilesAsync,
+  projectFilesUrl,
+} from '../build';
 
 describe('findReleaseApkAsync', () => {
   const dirs: string[] = [];
@@ -94,5 +102,49 @@ describe('formatSize', () => {
   it('uses MB above a megabyte', () => {
     expect(formatSize(52_428_800)).toBe('50.0 MB');
     expect(formatSize(1500)).toBe('2 KB');
+  });
+});
+
+describe('project files', () => {
+  it('lists tracked and untracked files but not ignored or deleted ones', async () => {
+    const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eoas-files-'));
+    try {
+      const git = (...args: string[]): void => {
+        spawnSync('git', args, { cwd: projectDir, encoding: 'utf8' });
+      };
+      git('init', '-q');
+      fs.writeFileSync(path.join(projectDir, '.gitignore'), 'node_modules/\n');
+      fs.writeFileSync(path.join(projectDir, 'app.json'), '{}');
+      fs.writeFileSync(path.join(projectDir, 'gone.js'), '');
+      fs.mkdirpSync(path.join(projectDir, 'node_modules', 'expo'));
+      fs.writeFileSync(path.join(projectDir, 'node_modules', 'expo', 'index.js'), '');
+      git('add', '.gitignore', 'app.json', 'gone.js');
+      fs.removeSync(path.join(projectDir, 'gone.js'));
+      fs.mkdirpSync(path.join(projectDir, 'src'));
+      fs.writeFileSync(path.join(projectDir, 'src', 'App.tsx'), '');
+
+      const files = await listProjectFilesAsync(projectDir);
+      expect(files?.sort()).toEqual(['.gitignore', 'app.json', 'src/App.tsx']);
+    } finally {
+      fs.removeSync(projectDir);
+    }
+  });
+
+  it('is null outside a git checkout', async () => {
+    const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eoas-files-'));
+    try {
+      // GIT_CEILING_DIRECTORIES keeps git from finding a repository above the temp dir.
+      process.env.GIT_CEILING_DIRECTORIES = os.tmpdir();
+      expect(await listProjectFilesAsync(projectDir)).toBeNull();
+    } finally {
+      delete process.env.GIT_CEILING_DIRECTORIES;
+      fs.removeSync(projectDir);
+    }
+  });
+
+  it('posts the listing under the upload channel', () => {
+    expect(projectFilesUrl('https://ota.example.com/xprem', 'app-1', 'pr 12', 7)).toBe(
+      'https://ota.example.com/xprem/app-1/uploadBuild/pr%2012/7/projectFiles'
+    );
   });
 });

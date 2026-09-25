@@ -33,6 +33,14 @@ func (r *oneBuildRepo) GetBuild(context.Context, string, int64) (*types.Build, e
 	return &found, nil
 }
 
+func (r *oneBuildRepo) SetBuildProjectFiles(context.Context, string, int64, []string) error {
+	return store.ErrProjectFilesRecorded
+}
+
+func (r *oneBuildRepo) GetBuildProjectFiles(context.Context, string, int64) ([]string, error) {
+	return nil, nil
+}
+
 func (r *oneBuildRepo) GetBuildByShareToken(_ context.Context, shareToken string) (*types.Build, error) {
 	if shareToken != r.build.ShareToken {
 		return nil, &store.ErrResourceNotFound{Resource: "build", Identifier: "share link"}
@@ -121,6 +129,22 @@ func TestParseBuildDetails(t *testing.T) {
 		_, err := parseBuildDetails(bad)
 		assert.Error(t, err, "%v", bad)
 	}
+}
+
+func TestUploadBuildProjectFilesHandler(t *testing.T) {
+	build := shareTestBuild(time.Now().Add(time.Hour))
+	h := NewBuildHandler(services.NewBuildService(&oneBuildRepo{build: build}, nil), nil)
+	post := func(body string) int {
+		r := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(body))
+		r = mux.SetURLVars(r, map[string]string{"APP_ID": paramsTestAppID, "BRANCH": build.Channel, "BUILD_ID": "1"})
+		w := httptest.NewRecorder()
+		h.UploadBuildProjectFilesHandler(w, r)
+		return w.Code
+	}
+
+	assert.Equal(t, http.StatusBadRequest, post(`not json`))
+	// The fake already holds a listing: a second one is refused.
+	assert.Equal(t, http.StatusConflict, post(`{"files": ["app.json"]}`))
 }
 
 func TestBuildResponseReportsExpiry(t *testing.T) {

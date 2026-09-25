@@ -18,8 +18,9 @@ import (
 const buildTestAppId = "7f9e3b1c-2d4a-4c8e-9f10-5a6b7c8d9e0f"
 
 type fakeBuildRepo struct {
-	builds []types.Build
-	nextId int64
+	builds       []types.Build
+	nextId       int64
+	projectFiles map[int64][]string
 }
 
 func (f *fakeBuildRepo) InsertBuild(_ context.Context, build *types.Build) error {
@@ -47,6 +48,21 @@ func (f *fakeBuildRepo) GetBuild(_ context.Context, appId string, buildId int64)
 		}
 	}
 	return nil, &store.ErrResourceNotFound{Resource: "build", Identifier: "x"}
+}
+
+func (f *fakeBuildRepo) SetBuildProjectFiles(_ context.Context, _ string, buildId int64, files []string) error {
+	if _, recorded := f.projectFiles[buildId]; recorded {
+		return store.ErrProjectFilesRecorded
+	}
+	if f.projectFiles == nil {
+		f.projectFiles = map[int64][]string{}
+	}
+	f.projectFiles[buildId] = files
+	return nil
+}
+
+func (f *fakeBuildRepo) GetBuildProjectFiles(_ context.Context, _ string, buildId int64) ([]string, error) {
+	return f.projectFiles[buildId], nil
 }
 
 func (f *fakeBuildRepo) GetBuildByShareToken(_ context.Context, shareToken string) (*types.Build, error) {
@@ -248,6 +264,50 @@ func TestGetBuildContentsListsTheFilesInTheAPK(t *testing.T) {
 	var notFound *store.ErrResourceNotFound
 	if !errors.As(err, &notFound) {
 		t.Errorf("foreign app: err = %v, want not found", err)
+	}
+}
+
+func TestProjectFilesAreRecordedOncePerBuildOfTheChannel(t *testing.T) {
+	service, _ := newBuildTestService(t)
+	ctx := context.Background()
+	build, err := service.UploadBuild(ctx, androidParams(), bytes.NewReader(fakeAPK(t, "AndroidManifest.xml")))
+	if err != nil {
+		t.Fatalf("upload failed: %v", err)
+	}
+
+	if files, _ := service.GetBuildProjectFiles(ctx, buildTestAppId, build.Id); files != nil {
+		t.Errorf("before any listing: files = %v, want nil (never sent)", files)
+	}
+
+	// The upload route is judged by its channel: another channel's key must
+	// not reach this build.
+	var notFound *store.ErrResourceNotFound
+	err = service.SetBuildProjectFiles(ctx, buildTestAppId, "staging", build.Id, []string{"app.json"})
+	if !errors.As(err, &notFound) {
+		t.Errorf("other channel: err = %v, want not found", err)
+	}
+
+	var valErr *validation.Error
+	err = service.SetBuildProjectFiles(ctx, buildTestAppId, "production", build.Id, []string{"ok.js", "bad" + string(rune(0)) + "name"})
+	if !errors.As(err, &valErr) {
+		t.Errorf("control character in a path: err = %v, want a validation error", err)
+	}
+	err = service.SetBuildProjectFiles(ctx, buildTestAppId, "production", build.Id, make([]string, maxProjectFiles+1))
+	if !errors.As(err, &valErr) {
+		t.Errorf("too many files: err = %v, want a validation error", err)
+	}
+
+	listing := []string{"app.json", "src/App.tsx"}
+	if err := service.SetBuildProjectFiles(ctx, buildTestAppId, "production", build.Id, listing); err != nil {
+		t.Fatalf("SetBuildProjectFiles: %v", err)
+	}
+	files, err := service.GetBuildProjectFiles(ctx, buildTestAppId, build.Id)
+	if err != nil || strings.Join(files, ",") != "app.json,src/App.tsx" {
+		t.Errorf("files = %v, %v", files, err)
+	}
+	err = service.SetBuildProjectFiles(ctx, buildTestAppId, "production", build.Id, []string{"other.js"})
+	if !errors.Is(err, store.ErrProjectFilesRecorded) {
+		t.Errorf("second listing: err = %v, want ErrProjectFilesRecorded", err)
 	}
 }
 

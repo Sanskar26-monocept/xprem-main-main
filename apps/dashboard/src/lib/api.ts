@@ -1481,6 +1481,14 @@ export class ApiClient {
     );
   }
 
+  // files is null when the build's upload script never sent a listing.
+  public async getBuildProjectFiles(buildId: number) {
+    return this.request<{ files: string[] | null }>(
+      `${this.appScope()}/builds/${encodeURIComponent(buildId)}/projectFiles`,
+      { method: 'GET' }
+    );
+  }
+
   public async deleteBuild(buildId: number) {
     return this.request<void>(`${this.appScope()}/builds/${encodeURIComponent(buildId)}`, {
       method: 'DELETE',

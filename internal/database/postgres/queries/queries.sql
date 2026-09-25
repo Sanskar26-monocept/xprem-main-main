@@ -2620,6 +2620,17 @@ FROM builds b
 JOIN apps a ON a.id = b.app_id
 WHERE b.app_id = $1 AND b.id = $2;
 
+-- Write-once: a listing already recorded is never replaced.
+-- name: SetBuildProjectFiles :execresult
+UPDATE builds
+SET project_files = sqlc.arg('project_files')::TEXT[]
+WHERE app_id = sqlc.arg('app_id') AND id = sqlc.arg('id') AND project_files IS NULL;
+
+-- name: GetBuildProjectFiles :one
+SELECT project_files
+FROM builds
+WHERE app_id = $1 AND id = $2;
+
 -- name: DeleteBuildByID :execresult
 DELETE FROM builds
 WHERE app_id = $1 AND id = $2;

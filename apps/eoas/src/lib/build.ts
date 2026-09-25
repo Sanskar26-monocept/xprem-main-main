@@ -1,9 +1,48 @@
+import spawnAsync from '@expo/spawn-async';
 import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
 
 // Where `gradlew assembleRelease` writes the APK of the app module.
 export const RELEASE_APK_DIR = path.join('android', 'app', 'build', 'outputs', 'apk', 'release');
+
+// The most project files the server records for one build.
+const MAX_PROJECT_FILES = 50_000;
+
+// listProjectFilesAsync lists the project the build was made from the way git
+// sees it: tracked files plus untracked ones that are not ignored, so
+// node_modules and build output stay out. Paths only. Null outside a git
+// checkout.
+export async function listProjectFilesAsync(projectDir: string): Promise<string[] | null> {
+  try {
+    const { stdout } = await spawnAsync(
+      'git',
+      ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+      { cwd: projectDir }
+    );
+    const unique = [...new Set(stdout.split('\0').filter(Boolean))];
+    // --cached still names files deleted from the working tree.
+    const present = await Promise.all(
+      unique.map(async file => ((await fs.pathExists(path.join(projectDir, file))) ? file : null))
+    );
+    return present.filter((file): file is string => file !== null).slice(0, MAX_PROJECT_FILES);
+  } catch {
+    return null;
+  }
+}
+
+// projectFilesUrl is where the listing of a just-uploaded build goes: under
+// the same channel as the upload, so the same API key rules apply.
+export function projectFilesUrl(
+  serverUrl: string,
+  appId: string,
+  channel: string,
+  buildId: number
+): string {
+  return `${serverUrl}/${encodeURIComponent(appId)}/uploadBuild/${encodeURIComponent(
+    channel
+  )}/${buildId}/projectFiles`;
+}
 
 export type BuildMetadata = {
   channel: string;

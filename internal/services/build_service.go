@@ -30,6 +30,8 @@ type BuildRepository interface {
 	GetBuild(ctx context.Context, appId string, buildId int64) (*types.Build, error)
 	GetBuildByShareToken(ctx context.Context, shareToken string) (*types.Build, error)
 	DeleteBuild(ctx context.Context, appId string, buildId int64) error
+	SetBuildProjectFiles(ctx context.Context, appId string, buildId int64, files []string) error
+	GetBuildProjectFiles(ctx context.Context, appId string, buildId int64) ([]string, error)
 }
 
 // defaultMaxBuildSizeMB bounds one upload when BUILD_MAX_SIZE_MB is unset.
@@ -48,6 +50,13 @@ const buildListLimit = 200
 // holds a few thousand entries; the cap only guards against a pathological
 // archive.
 const maxBuildEntries = 50_000
+
+// maxProjectFiles and maxProjectFilePathLen bound the project listing a CLI
+// may attach to a build: generous for an app, small next to the APK itself.
+const (
+	maxProjectFiles       = 50_000
+	maxProjectFilePathLen = 1024
+)
 
 // shareTokenBytes is 256 bits of entropy, encoded as 43 base64url characters.
 const shareTokenBytes = 32
@@ -270,6 +279,45 @@ func (s *BuildService) GetBuildContents(ctx context.Context, appId string, build
 		})
 	}
 	return entries, nil
+}
+
+// SetBuildProjectFiles records the files of the project a build was made
+// from, once. The upload route is judged by its channel, so the listing must
+// name a build of that same channel; any other is answered as unknown.
+func (s *BuildService) SetBuildProjectFiles(ctx context.Context, appId, channel string, buildId int64, files []string) error {
+	build, err := s.GetBuild(ctx, appId, buildId)
+	if err != nil {
+		return err
+	}
+	if build.Channel != channel {
+		return &store.ErrResourceNotFound{Resource: "build", Identifier: strconv.FormatInt(buildId, 10)}
+	}
+	if len(files) > maxProjectFiles {
+		return validation.Errorf("files", "lists %d files, more than the %d a build may record", len(files), maxProjectFiles)
+	}
+	for _, file := range files {
+		if len(file) > maxProjectFilePathLen {
+			return validation.Errorf("files", "a path exceeds %d bytes", maxProjectFilePathLen)
+		}
+		if err := validation.DisplayName("files", file); err != nil {
+			return err
+		}
+	}
+	// An empty listing is kept as such, telling "nothing to list" apart from
+	// "never sent".
+	if files == nil {
+		files = []string{}
+	}
+	return s.buildRepo.SetBuildProjectFiles(ctx, appId, buildId, files)
+}
+
+// GetBuildProjectFiles returns a build's project listing, nil when its CLI
+// never sent one.
+func (s *BuildService) GetBuildProjectFiles(ctx context.Context, appId string, buildId int64) ([]string, error) {
+	if err := s.enabled(); err != nil {
+		return nil, err
+	}
+	return s.buildRepo.GetBuildProjectFiles(ctx, appId, buildId)
 }
 
 // DeleteBuild removes the build's row, which is what revokes its share link.

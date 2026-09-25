@@ -70,6 +70,21 @@ func TestBuildLifecyclePostgres(t *testing.T) {
 	assert.Equal(t, first.BuildDetails, listed[1].BuildDetails, "build details round-trip")
 	assert.Nil(t, listed[0].GitDirty, "details left out stay unknown")
 
+	files, err := builds.GetBuildProjectFiles(ctx, fixture.appId, first.Id)
+	require.NoError(t, err)
+	assert.Nil(t, files, "no listing sent yet")
+	require.NoError(t, builds.SetBuildProjectFiles(ctx, fixture.appId, first.Id, []string{"app.json", "src/App.tsx"}))
+	files, err = builds.GetBuildProjectFiles(ctx, fixture.appId, first.Id)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"app.json", "src/App.tsx"}, files)
+	require.ErrorIs(t, builds.SetBuildProjectFiles(ctx, fixture.appId, first.Id, []string{"x"}), store.ErrProjectFilesRecorded)
+	require.NoError(t, builds.SetBuildProjectFiles(ctx, fixture.appId, second.Id, []string{}))
+	files, err = builds.GetBuildProjectFiles(ctx, fixture.appId, second.Id)
+	require.NoError(t, err)
+	assert.NotNil(t, files, "an empty listing stays distinct from none")
+	var missing *store.ErrResourceNotFound
+	require.ErrorAs(t, builds.SetBuildProjectFiles(ctx, "00000000-0000-0000-0000-000000000000", first.Id, nil), &missing)
+
 	byId, err := builds.GetBuild(ctx, fixture.appId, first.Id)
 	require.NoError(t, err)
 	assert.Equal(t, "rollout-store-test", byId.AppName)

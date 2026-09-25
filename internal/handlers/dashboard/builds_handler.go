@@ -58,6 +58,21 @@ func (h *BuildsHandler) GetBuildContentsHandler(w http.ResponseWriter, r *http.R
 	handlers.RenderJSON(w, http.StatusOK, entries)
 }
 
+// GetBuildProjectFilesHandler returns the files of the project a build was
+// made from; files is null when the build's CLI never sent them.
+func (h *BuildsHandler) GetBuildProjectFilesHandler(w http.ResponseWriter, r *http.Request) {
+	buildId, ok := parseBuildId(w, r)
+	if !ok {
+		return
+	}
+	files, err := h.buildService.GetBuildProjectFiles(r.Context(), mux.Vars(r)["APP_ID"], buildId)
+	if err != nil {
+		handlers.RenderBuildError(w, err, "An internal error occurred while fetching the project files.")
+		return
+	}
+	handlers.RenderJSON(w, http.StatusOK, map[string][]string{"files": files})
+}
+
 func parseBuildId(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	rawId := mux.Vars(r)["BUILD_ID"]
 	if err := validation.NumericID("buildId", rawId); err != nil {

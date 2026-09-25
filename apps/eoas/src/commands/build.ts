@@ -11,6 +11,8 @@ import {
   describeBuildHost,
   findReleaseApkAsync,
   formatSize,
+  listProjectFilesAsync,
+  projectFilesUrl,
 } from '../lib/build';
 import {
   Env,
@@ -164,6 +166,7 @@ export default class Build extends Command {
       process.exit(1);
     }
     uploadSpinner.succeed('✅ Build uploaded');
+    await this.sendProjectFilesAsync(serverUrl, appId, channel, build.id, projectDir, credentials);
 
     Log.newLine();
     Log.log(`📱 Install link (share it with testers): ${build.shareUrl}`);
@@ -174,6 +177,41 @@ export default class Build extends Command {
     Log.gray(
       'Anyone with the link can install the build until it expires. Delete it from the dashboard (Builds) to revoke the link sooner.'
     );
+  }
+
+  // Sent after the upload, so a failure here never costs the build itself.
+  private async sendProjectFilesAsync(
+    serverUrl: string,
+    appId: string,
+    channel: string,
+    buildId: number,
+    projectDir: string,
+    credentials: ReturnType<typeof retrieveCredentials>
+  ): Promise<void> {
+    const files = await listProjectFilesAsync(projectDir);
+    if (!files) {
+      Log.gray('Project files not listed: this is not a git checkout.');
+      return;
+    }
+    try {
+      const response = await fetchWithRetriesRebuildingBody(
+        projectFilesUrl(serverUrl, appId, channel, buildId),
+        () => ({
+          method: 'POST',
+          headers: { ...getAuthHeaders(credentials), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ files }),
+        })
+      );
+      if (response.status === 404 || response.status === 405) {
+        Log.gray('Project files not listed: the server does not support it yet.');
+      } else if (!response.ok) {
+        Log.gray(`Project files not listed: the server answered ${response.status}.`);
+      } else {
+        Log.log(`📂 Project files listed on the build's page: ${files.length}`);
+      }
+    } catch (e: any) {
+      Log.gray(`Project files not listed: ${e.message}`);
+    }
   }
 
   private async buildReleaseApkAsync(
