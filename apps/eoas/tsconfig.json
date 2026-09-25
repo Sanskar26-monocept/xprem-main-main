@@ -3,14 +3,19 @@
   "compilerOptions": {
     "declaration": true,
     "importHelpers": true,
-    "module": "commonjs",
-    "moduleResolution": "node",
+    "module": "node16",
+    "moduleResolution": "node16",
     "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": true,
     "noImplicitReturns": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "outDir": "dist",
+    // @clack/prompts lists its ESM declarations under "types"; the CommonJS
+    // build that require() loads has its own.
+    "paths": {
+      "@clack/prompts": ["./node_modules/@clack/prompts/dist/index.d.cts"]
+    },
     "rootDir": "src"
   },
   "include": ["src/**/*"],
