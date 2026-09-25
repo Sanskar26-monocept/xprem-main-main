@@ -722,6 +722,25 @@ export type BuildRecord = {
   expired?: boolean;
   shareUrl: string;
   downloadUrl: string;
+  // Only on a single build (getBuild).
+  appName?: string;
+  // How the build was made, as the uploading CLI reported it. Absent for
+  // older CLIs and servers; buildDurationMs also when nothing was built.
+  buildProfile?: string;
+  gitBranch?: string;
+  gitDirty?: boolean;
+  sdkVersion?: string;
+  cliVersion?: string;
+  buildHost?: string;
+  buildDurationMs?: number;
+  fileSha256?: string;
+};
+
+// One file inside a build's archive (APK).
+export type BuildEntry = {
+  path: string;
+  size: number;
+  compressedSize: number;
 };
 
 // What one API token is allowed to do (/apiKeys/access, control-plane only).
@@ -1447,6 +1466,19 @@ export class ApiClient {
     return this.request<BuildRecord[]>(`${this.appScope()}/builds`, {
       method: 'GET',
     });
+  }
+
+  public async getBuild(buildId: number) {
+    return this.request<BuildRecord>(`${this.appScope()}/builds/${encodeURIComponent(buildId)}`, {
+      method: 'GET',
+    });
+  }
+
+  public async getBuildContents(buildId: number) {
+    return this.request<BuildEntry[]>(
+      `${this.appScope()}/builds/${encodeURIComponent(buildId)}/contents`,
+      { method: 'GET' }
+    );
   }
 
   public async deleteBuild(buildId: number) {

@@ -26,6 +26,32 @@ type Build struct {
 	UploadedBy     string    `json:"uploadedBy,omitempty"`
 	CreatedAt      time.Time `json:"createdAt"`
 	ExpiresAt      time.Time `json:"expiresAt"`
+	BuildDetails
+}
+
+// BuildDetails is how and where a build was made, as the uploading CLI
+// reports it. Every field is optional: older CLIs send none of it.
+type BuildDetails struct {
+	// BuildProfile names the kind of binary ("release").
+	BuildProfile string `json:"buildProfile,omitempty"`
+	GitBranch    string `json:"gitBranch,omitempty"`
+	// GitDirty is whether the working tree had uncommitted changes; nil when
+	// the CLI could not tell.
+	GitDirty   *bool  `json:"gitDirty,omitempty"`
+	SdkVersion string `json:"sdkVersion,omitempty"`
+	CliVersion string `json:"cliVersion,omitempty"`
+	// BuildHost describes the machine that built the binary ("Windows x64").
+	BuildHost string `json:"buildHost,omitempty"`
+	// BuildDurationMs is how long the native build took; nil when the upload
+	// did not build (--skip-build).
+	BuildDurationMs *int64 `json:"buildDurationMs,omitempty"`
+}
+
+// BuildEntry is one file inside a build's archive.
+type BuildEntry struct {
+	Path           string `json:"path"`
+	Size           uint64 `json:"size"`
+	CompressedSize uint64 `json:"compressedSize"`
 }
 
 // IsExpired reports whether the build's share link has stopped working at now.

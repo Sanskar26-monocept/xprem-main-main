@@ -85,22 +85,29 @@ type Branch struct {
 }
 
 type Build struct {
-	ID             int64              `json:"id"`
-	AppID          pgtype.UUID        `json:"app_id"`
-	Platform       string             `json:"platform"`
-	Channel        string             `json:"channel"`
-	RuntimeVersion *string            `json:"runtime_version"`
-	AppVersion     *string            `json:"app_version"`
-	VersionCode    *string            `json:"version_code"`
-	Message        *string            `json:"message"`
-	CommitHash     *string            `json:"commit_hash"`
-	FileName       string             `json:"file_name"`
-	BlobHash       string             `json:"blob_hash"`
-	Size           int64              `json:"size"`
-	ShareToken     string             `json:"share_token"`
-	UploadedBy     *string            `json:"uploaded_by"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	ID              int64              `json:"id"`
+	AppID           pgtype.UUID        `json:"app_id"`
+	Platform        string             `json:"platform"`
+	Channel         string             `json:"channel"`
+	RuntimeVersion  *string            `json:"runtime_version"`
+	AppVersion      *string            `json:"app_version"`
+	VersionCode     *string            `json:"version_code"`
+	Message         *string            `json:"message"`
+	CommitHash      *string            `json:"commit_hash"`
+	FileName        string             `json:"file_name"`
+	BlobHash        string             `json:"blob_hash"`
+	Size            int64              `json:"size"`
+	ShareToken      string             `json:"share_token"`
+	UploadedBy      *string            `json:"uploaded_by"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	BuildProfile    *string            `json:"build_profile"`
+	GitBranch       *string            `json:"git_branch"`
+	GitDirty        *bool              `json:"git_dirty"`
+	SdkVersion      *string            `json:"sdk_version"`
+	CliVersion      *string            `json:"cli_version"`
+	BuildHost       *string            `json:"build_host"`
+	BuildDurationMs *int64             `json:"build_duration_ms"`
 }
 
 type BundlePatch struct {

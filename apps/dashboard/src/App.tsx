@@ -25,6 +25,7 @@ import { RequiresApp } from '@/components/RequiresApp';
 import { RouteErrorBoundary } from '@/components/RouteErrorBoundary';
 import { Branches } from '@/pages/Branches';
 import { Builds } from '@/pages/Builds';
+import { BuildDetails } from '@/pages/BuildDetails';
 import { UpdateDetails } from '@/pages/UpdateDetails';
 import { useSettings } from '@/lib/SettingsContext';
 
@@ -151,6 +152,16 @@ export const App = () => {
                             withApp(
                               <RequiresControlPlane>
                                 <Builds />
+                              </RequiresControlPlane>
+                            )
+                          )}
+                        />
+                        <Route
+                          path="/builds/:buildId"
+                          element={withLayout(
+                            withApp(
+                              <RequiresControlPlane>
+                                <BuildDetails />
                               </RequiresControlPlane>
                             )
                           )}

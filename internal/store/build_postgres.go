@@ -27,20 +27,27 @@ func NewPostgresBuildStore(engine *database.Engine) *PostgresBuildStore {
 // database assigned.
 func (s *PostgresBuildStore) InsertBuild(ctx context.Context, build *types.Build) error {
 	row, err := s.engine.Queries.InsertBuild(ctx, pgdb.InsertBuildParams{
-		AppID:          ToPgUUID(build.AppId),
-		Platform:       string(build.Platform),
-		Channel:        build.Channel,
-		RuntimeVersion: nilIfEmpty(build.RuntimeVersion),
-		AppVersion:     nilIfEmpty(build.AppVersion),
-		VersionCode:    nilIfEmpty(build.VersionCode),
-		Message:        nilIfEmpty(build.Message),
-		CommitHash:     nilIfEmpty(build.CommitHash),
-		FileName:       build.FileName,
-		BlobHash:       build.BlobHash,
-		Size:           build.Size,
-		ShareToken:     build.ShareToken,
-		UploadedBy:     nilIfEmpty(build.UploadedBy),
-		ExpiresAt:      pgtype.Timestamptz{Time: build.ExpiresAt.UTC(), Valid: true},
+		AppID:           ToPgUUID(build.AppId),
+		Platform:        string(build.Platform),
+		Channel:         build.Channel,
+		RuntimeVersion:  nilIfEmpty(build.RuntimeVersion),
+		AppVersion:      nilIfEmpty(build.AppVersion),
+		VersionCode:     nilIfEmpty(build.VersionCode),
+		Message:         nilIfEmpty(build.Message),
+		CommitHash:      nilIfEmpty(build.CommitHash),
+		FileName:        build.FileName,
+		BlobHash:        build.BlobHash,
+		Size:            build.Size,
+		ShareToken:      build.ShareToken,
+		UploadedBy:      nilIfEmpty(build.UploadedBy),
+		ExpiresAt:       pgtype.Timestamptz{Time: build.ExpiresAt.UTC(), Valid: true},
+		BuildProfile:    nilIfEmpty(build.BuildProfile),
+		GitBranch:       nilIfEmpty(build.GitBranch),
+		GitDirty:        build.GitDirty,
+		SdkVersion:      nilIfEmpty(build.SdkVersion),
+		CliVersion:      nilIfEmpty(build.CliVersion),
+		BuildHost:       nilIfEmpty(build.BuildHost),
+		BuildDurationMs: build.BuildDurationMs,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to insert build: %w", err)
@@ -60,26 +67,25 @@ func (s *PostgresBuildStore) GetBuilds(ctx context.Context, appId string, limit 
 	}
 	builds := make([]types.Build, len(rows))
 	for i, row := range rows {
-		builds[i] = types.Build{
-			Id:             row.ID,
-			AppId:          row.AppID.String(),
-			Platform:       types.Platform(row.Platform),
-			Channel:        row.Channel,
-			RuntimeVersion: derefString(row.RuntimeVersion),
-			AppVersion:     derefString(row.AppVersion),
-			VersionCode:    derefString(row.VersionCode),
-			Message:        derefString(row.Message),
-			CommitHash:     derefString(row.CommitHash),
-			FileName:       row.FileName,
-			BlobHash:       row.BlobHash,
-			Size:           row.Size,
-			ShareToken:     row.ShareToken,
-			UploadedBy:     derefString(row.UploadedBy),
-			CreatedAt:      row.CreatedAt.Time,
-			ExpiresAt:      row.ExpiresAt.Time,
-		}
+		builds[i] = buildFromRow(row, "")
 	}
 	return builds, nil
+}
+
+// GetBuild returns one build of appId; a build id is only reachable through
+// its own app.
+func (s *PostgresBuildStore) GetBuild(ctx context.Context, appId string, buildId int64) (*types.Build, error) {
+	row, err := s.engine.Queries.GetBuildByID(ctx, pgdb.GetBuildByIDParams{
+		AppID: ToPgUUID(appId),
+		ID:    buildId,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, &ErrResourceNotFound{Resource: "build", Identifier: strconv.FormatInt(buildId, 10)}
+		}
+		return nil, fmt.Errorf("failed to look up build: %w", err)
+	}
+	return buildFromAppRow(pgdb.GetBuildByShareTokenRow(row)), nil
 }
 
 func (s *PostgresBuildStore) GetBuildByShareToken(ctx context.Context, shareToken string) (*types.Build, error) {
@@ -90,25 +96,7 @@ func (s *PostgresBuildStore) GetBuildByShareToken(ctx context.Context, shareToke
 		}
 		return nil, fmt.Errorf("failed to look up build: %w", err)
 	}
-	return &types.Build{
-		Id:             row.ID,
-		AppId:          row.AppID.String(),
-		AppName:        row.AppName,
-		Platform:       types.Platform(row.Platform),
-		Channel:        row.Channel,
-		RuntimeVersion: derefString(row.RuntimeVersion),
-		AppVersion:     derefString(row.AppVersion),
-		VersionCode:    derefString(row.VersionCode),
-		Message:        derefString(row.Message),
-		CommitHash:     derefString(row.CommitHash),
-		FileName:       row.FileName,
-		BlobHash:       row.BlobHash,
-		Size:           row.Size,
-		ShareToken:     row.ShareToken,
-		UploadedBy:     derefString(row.UploadedBy),
-		CreatedAt:      row.CreatedAt.Time,
-		ExpiresAt:      row.ExpiresAt.Time,
-	}, nil
+	return buildFromAppRow(row), nil
 }
 
 func (s *PostgresBuildStore) DeleteBuild(ctx context.Context, appId string, buildId int64) error {
@@ -123,6 +111,68 @@ func (s *PostgresBuildStore) DeleteBuild(ctx context.Context, appId string, buil
 		return &ErrResourceNotFound{Resource: "build", Identifier: strconv.FormatInt(buildId, 10)}
 	}
 	return nil
+}
+
+// buildFromAppRow maps a build joined with its app's name; GetBuildByIDRow
+// converts to it, having the same columns.
+func buildFromAppRow(row pgdb.GetBuildByShareTokenRow) *types.Build {
+	build := buildFromRow(pgdb.Build{
+		ID:              row.ID,
+		AppID:           row.AppID,
+		Platform:        row.Platform,
+		Channel:         row.Channel,
+		RuntimeVersion:  row.RuntimeVersion,
+		AppVersion:      row.AppVersion,
+		VersionCode:     row.VersionCode,
+		Message:         row.Message,
+		CommitHash:      row.CommitHash,
+		FileName:        row.FileName,
+		BlobHash:        row.BlobHash,
+		Size:            row.Size,
+		ShareToken:      row.ShareToken,
+		UploadedBy:      row.UploadedBy,
+		CreatedAt:       row.CreatedAt,
+		ExpiresAt:       row.ExpiresAt,
+		BuildProfile:    row.BuildProfile,
+		GitBranch:       row.GitBranch,
+		GitDirty:        row.GitDirty,
+		SdkVersion:      row.SdkVersion,
+		CliVersion:      row.CliVersion,
+		BuildHost:       row.BuildHost,
+		BuildDurationMs: row.BuildDurationMs,
+	}, row.AppName)
+	return &build
+}
+
+func buildFromRow(row pgdb.Build, appName string) types.Build {
+	return types.Build{
+		Id:             row.ID,
+		AppId:          row.AppID.String(),
+		AppName:        appName,
+		Platform:       types.Platform(row.Platform),
+		Channel:        row.Channel,
+		RuntimeVersion: derefString(row.RuntimeVersion),
+		AppVersion:     derefString(row.AppVersion),
+		VersionCode:    derefString(row.VersionCode),
+		Message:        derefString(row.Message),
+		CommitHash:     derefString(row.CommitHash),
+		FileName:       row.FileName,
+		BlobHash:       row.BlobHash,
+		Size:           row.Size,
+		ShareToken:     row.ShareToken,
+		UploadedBy:     derefString(row.UploadedBy),
+		CreatedAt:      row.CreatedAt.Time,
+		ExpiresAt:      row.ExpiresAt.Time,
+		BuildDetails: types.BuildDetails{
+			BuildProfile:    derefString(row.BuildProfile),
+			GitBranch:       derefString(row.GitBranch),
+			GitDirty:        row.GitDirty,
+			SdkVersion:      derefString(row.SdkVersion),
+			CliVersion:      derefString(row.CliVersion),
+			BuildHost:       derefString(row.BuildHost),
+			BuildDurationMs: row.BuildDurationMs,
+		},
+	}
 }
 
 func nilIfEmpty(value string) *string {

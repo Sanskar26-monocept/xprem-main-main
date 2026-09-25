@@ -1257,33 +1257,117 @@ func (q *Queries) GetBranchesByAppID(ctx context.Context, appID pgtype.UUID) ([]
 	return items, nil
 }
 
+const getBuildByID = `-- name: GetBuildByID :one
+SELECT b.id, b.app_id, b.platform, b.channel, b.runtime_version, b.app_version, b.version_code,
+       b.message, b.commit_hash, b.file_name, b.blob_hash, b.size, b.share_token, b.uploaded_by,
+       b.created_at, b.expires_at, b.build_profile, b.git_branch, b.git_dirty, b.sdk_version,
+       b.cli_version, b.build_host, b.build_duration_ms, a.name AS app_name
+FROM builds b
+JOIN apps a ON a.id = b.app_id
+WHERE b.app_id = $1 AND b.id = $2
+`
+
+type GetBuildByIDParams struct {
+	AppID pgtype.UUID `json:"app_id"`
+	ID    int64       `json:"id"`
+}
+
+type GetBuildByIDRow struct {
+	ID              int64              `json:"id"`
+	AppID           pgtype.UUID        `json:"app_id"`
+	Platform        string             `json:"platform"`
+	Channel         string             `json:"channel"`
+	RuntimeVersion  *string            `json:"runtime_version"`
+	AppVersion      *string            `json:"app_version"`
+	VersionCode     *string            `json:"version_code"`
+	Message         *string            `json:"message"`
+	CommitHash      *string            `json:"commit_hash"`
+	FileName        string             `json:"file_name"`
+	BlobHash        string             `json:"blob_hash"`
+	Size            int64              `json:"size"`
+	ShareToken      string             `json:"share_token"`
+	UploadedBy      *string            `json:"uploaded_by"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	BuildProfile    *string            `json:"build_profile"`
+	GitBranch       *string            `json:"git_branch"`
+	GitDirty        *bool              `json:"git_dirty"`
+	SdkVersion      *string            `json:"sdk_version"`
+	CliVersion      *string            `json:"cli_version"`
+	BuildHost       *string            `json:"build_host"`
+	BuildDurationMs *int64             `json:"build_duration_ms"`
+	AppName         string             `json:"app_name"`
+}
+
+// The same columns as GetBuildByShareToken, so both rows map through one
+// conversion.
+func (q *Queries) GetBuildByID(ctx context.Context, arg GetBuildByIDParams) (GetBuildByIDRow, error) {
+	row := q.db.QueryRow(ctx, getBuildByID, arg.AppID, arg.ID)
+	var i GetBuildByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.AppID,
+		&i.Platform,
+		&i.Channel,
+		&i.RuntimeVersion,
+		&i.AppVersion,
+		&i.VersionCode,
+		&i.Message,
+		&i.CommitHash,
+		&i.FileName,
+		&i.BlobHash,
+		&i.Size,
+		&i.ShareToken,
+		&i.UploadedBy,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.BuildProfile,
+		&i.GitBranch,
+		&i.GitDirty,
+		&i.SdkVersion,
+		&i.CliVersion,
+		&i.BuildHost,
+		&i.BuildDurationMs,
+		&i.AppName,
+	)
+	return i, err
+}
+
 const getBuildByShareToken = `-- name: GetBuildByShareToken :one
 SELECT b.id, b.app_id, b.platform, b.channel, b.runtime_version, b.app_version, b.version_code,
        b.message, b.commit_hash, b.file_name, b.blob_hash, b.size, b.share_token, b.uploaded_by,
-       b.created_at, b.expires_at, a.name AS app_name
+       b.created_at, b.expires_at, b.build_profile, b.git_branch, b.git_dirty, b.sdk_version,
+       b.cli_version, b.build_host, b.build_duration_ms, a.name AS app_name
 FROM builds b
 JOIN apps a ON a.id = b.app_id
 WHERE b.share_token = $1
 `
 
 type GetBuildByShareTokenRow struct {
-	ID             int64              `json:"id"`
-	AppID          pgtype.UUID        `json:"app_id"`
-	Platform       string             `json:"platform"`
-	Channel        string             `json:"channel"`
-	RuntimeVersion *string            `json:"runtime_version"`
-	AppVersion     *string            `json:"app_version"`
-	VersionCode    *string            `json:"version_code"`
-	Message        *string            `json:"message"`
-	CommitHash     *string            `json:"commit_hash"`
-	FileName       string             `json:"file_name"`
-	BlobHash       string             `json:"blob_hash"`
-	Size           int64              `json:"size"`
-	ShareToken     string             `json:"share_token"`
-	UploadedBy     *string            `json:"uploaded_by"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
-	AppName        string             `json:"app_name"`
+	ID              int64              `json:"id"`
+	AppID           pgtype.UUID        `json:"app_id"`
+	Platform        string             `json:"platform"`
+	Channel         string             `json:"channel"`
+	RuntimeVersion  *string            `json:"runtime_version"`
+	AppVersion      *string            `json:"app_version"`
+	VersionCode     *string            `json:"version_code"`
+	Message         *string            `json:"message"`
+	CommitHash      *string            `json:"commit_hash"`
+	FileName        string             `json:"file_name"`
+	BlobHash        string             `json:"blob_hash"`
+	Size            int64              `json:"size"`
+	ShareToken      string             `json:"share_token"`
+	UploadedBy      *string            `json:"uploaded_by"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	BuildProfile    *string            `json:"build_profile"`
+	GitBranch       *string            `json:"git_branch"`
+	GitDirty        *bool              `json:"git_dirty"`
+	SdkVersion      *string            `json:"sdk_version"`
+	CliVersion      *string            `json:"cli_version"`
+	BuildHost       *string            `json:"build_host"`
+	BuildDurationMs *int64             `json:"build_duration_ms"`
+	AppName         string             `json:"app_name"`
 }
 
 func (q *Queries) GetBuildByShareToken(ctx context.Context, shareToken string) (GetBuildByShareTokenRow, error) {
@@ -1306,6 +1390,13 @@ func (q *Queries) GetBuildByShareToken(ctx context.Context, shareToken string) (
 		&i.UploadedBy,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.BuildProfile,
+		&i.GitBranch,
+		&i.GitDirty,
+		&i.SdkVersion,
+		&i.CliVersion,
+		&i.BuildHost,
+		&i.BuildDurationMs,
 		&i.AppName,
 	)
 	return i, err
@@ -1314,7 +1405,8 @@ func (q *Queries) GetBuildByShareToken(ctx context.Context, shareToken string) (
 const getBuildsByAppID = `-- name: GetBuildsByAppID :many
 SELECT id, app_id, platform, channel, runtime_version, app_version, version_code,
        message, commit_hash, file_name, blob_hash, size, share_token, uploaded_by, created_at,
-       expires_at
+       expires_at, build_profile, git_branch, git_dirty, sdk_version, cli_version, build_host,
+       build_duration_ms
 FROM builds
 WHERE app_id = $1
 ORDER BY created_at DESC, id DESC
@@ -1352,6 +1444,13 @@ func (q *Queries) GetBuildsByAppID(ctx context.Context, arg GetBuildsByAppIDPara
 			&i.UploadedBy,
 			&i.CreatedAt,
 			&i.ExpiresAt,
+			&i.BuildProfile,
+			&i.GitBranch,
+			&i.GitDirty,
+			&i.SdkVersion,
+			&i.CliVersion,
+			&i.BuildHost,
+			&i.BuildDurationMs,
 		); err != nil {
 			return nil, err
 		}
@@ -3358,33 +3457,44 @@ func (q *Queries) InsertBranch(ctx context.Context, arg InsertBranchParams) (int
 const insertBuild = `-- name: InsertBuild :one
 INSERT INTO builds (
     app_id, platform, channel, runtime_version, app_version, version_code,
-    message, commit_hash, file_name, blob_hash, size, share_token, uploaded_by, expires_at
+    message, commit_hash, file_name, blob_hash, size, share_token, uploaded_by, expires_at,
+    build_profile, git_branch, git_dirty, sdk_version, cli_version, build_host, build_duration_ms
 )
 VALUES (
     $1, $2, $3,
     $4, $5, $6,
     $7, $8, $9,
     $10, $11, $12, $13,
-    $14
+    $14,
+    $15, $16, $17,
+    $18, $19, $20,
+    $21
 )
 RETURNING id, created_at
 `
 
 type InsertBuildParams struct {
-	AppID          pgtype.UUID        `json:"app_id"`
-	Platform       string             `json:"platform"`
-	Channel        string             `json:"channel"`
-	RuntimeVersion *string            `json:"runtime_version"`
-	AppVersion     *string            `json:"app_version"`
-	VersionCode    *string            `json:"version_code"`
-	Message        *string            `json:"message"`
-	CommitHash     *string            `json:"commit_hash"`
-	FileName       string             `json:"file_name"`
-	BlobHash       string             `json:"blob_hash"`
-	Size           int64              `json:"size"`
-	ShareToken     string             `json:"share_token"`
-	UploadedBy     *string            `json:"uploaded_by"`
-	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	AppID           pgtype.UUID        `json:"app_id"`
+	Platform        string             `json:"platform"`
+	Channel         string             `json:"channel"`
+	RuntimeVersion  *string            `json:"runtime_version"`
+	AppVersion      *string            `json:"app_version"`
+	VersionCode     *string            `json:"version_code"`
+	Message         *string            `json:"message"`
+	CommitHash      *string            `json:"commit_hash"`
+	FileName        string             `json:"file_name"`
+	BlobHash        string             `json:"blob_hash"`
+	Size            int64              `json:"size"`
+	ShareToken      string             `json:"share_token"`
+	UploadedBy      *string            `json:"uploaded_by"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	BuildProfile    *string            `json:"build_profile"`
+	GitBranch       *string            `json:"git_branch"`
+	GitDirty        *bool              `json:"git_dirty"`
+	SdkVersion      *string            `json:"sdk_version"`
+	CliVersion      *string            `json:"cli_version"`
+	BuildHost       *string            `json:"build_host"`
+	BuildDurationMs *int64             `json:"build_duration_ms"`
 }
 
 type InsertBuildRow struct {
@@ -3408,6 +3518,13 @@ func (q *Queries) InsertBuild(ctx context.Context, arg InsertBuildParams) (Inser
 		arg.ShareToken,
 		arg.UploadedBy,
 		arg.ExpiresAt,
+		arg.BuildProfile,
+		arg.GitBranch,
+		arg.GitDirty,
+		arg.SdkVersion,
+		arg.CliVersion,
+		arg.BuildHost,
+		arg.BuildDurationMs,
 	)
 	var i InsertBuildRow
 	err := row.Scan(&i.ID, &i.CreatedAt)

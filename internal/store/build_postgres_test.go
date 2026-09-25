@@ -16,6 +16,8 @@ import (
 
 func TestBuildLifecyclePostgres(t *testing.T) {
 	fixture := newRolloutFixture(t)
+	dirty := false
+	duration := int64(90_000)
 	ctx := context.Background()
 	builds := store.NewPostgresBuildStore(&database.Engine{Queries: pgdb.New(fixture.pool), DB: fixture.pool})
 
@@ -33,6 +35,12 @@ func TestBuildLifecyclePostgres(t *testing.T) {
 		ShareToken:     strings.Repeat("a", 43),
 		UploadedBy:     "ci",
 		ExpiresAt:      time.Now().Add(15 * 24 * time.Hour).Truncate(time.Microsecond),
+		BuildDetails: types.BuildDetails{
+			BuildProfile:    "release",
+			GitBranch:       "main",
+			GitDirty:        &dirty,
+			BuildDurationMs: &duration,
+		},
 	}
 	require.NoError(t, builds.InsertBuild(ctx, first))
 	assert.NotZero(t, first.Id)
@@ -59,6 +67,16 @@ func TestBuildLifecyclePostgres(t *testing.T) {
 	assert.Equal(t, "1.2.0", listed[1].AppVersion)
 	assert.Equal(t, "ci", listed[1].UploadedBy)
 	assert.True(t, first.ExpiresAt.Equal(listed[1].ExpiresAt), "expiry round-trips")
+	assert.Equal(t, first.BuildDetails, listed[1].BuildDetails, "build details round-trip")
+	assert.Nil(t, listed[0].GitDirty, "details left out stay unknown")
+
+	byId, err := builds.GetBuild(ctx, fixture.appId, first.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "rollout-store-test", byId.AppName)
+	assert.Equal(t, "release", byId.BuildProfile)
+	_, err = builds.GetBuild(ctx, "00000000-0000-0000-0000-000000000000", first.Id)
+	var foreign *store.ErrResourceNotFound
+	require.ErrorAs(t, err, &foreign, "a build id is only reachable through its own app")
 
 	shared, err := builds.GetBuildByShareToken(ctx, first.ShareToken)
 	require.NoError(t, err)

@@ -27,6 +27,7 @@ import (
 type BuildRepository interface {
 	InsertBuild(ctx context.Context, build *types.Build) error
 	GetBuilds(ctx context.Context, appId string, limit int32) ([]types.Build, error)
+	GetBuild(ctx context.Context, appId string, buildId int64) (*types.Build, error)
 	GetBuildByShareToken(ctx context.Context, shareToken string) (*types.Build, error)
 	DeleteBuild(ctx context.Context, appId string, buildId int64) error
 }
@@ -42,6 +43,11 @@ const defaultBuildRetentionDays = 15
 // buildListLimit caps the dashboard listing; older builds stay installable
 // through their links, they just drop off the table.
 const buildListLimit = 200
+
+// maxBuildEntries bounds the file listing of one build. A React Native APK
+// holds a few thousand entries; the cap only guards against a pathological
+// archive.
+const maxBuildEntries = 50_000
 
 // shareTokenBytes is 256 bits of entropy, encoded as 43 base64url characters.
 const shareTokenBytes = 32
@@ -69,6 +75,7 @@ type UploadBuildParams struct {
 	CommitHash     string
 	FileName       string
 	UploadedBy     string
+	Details        types.BuildDetails
 }
 
 // MaxBuildSize is the upload cap in bytes, from BUILD_MAX_SIZE_MB.
@@ -190,6 +197,7 @@ func (s *BuildService) UploadBuild(ctx context.Context, params UploadBuildParams
 		ShareToken:     shareToken,
 		UploadedBy:     params.UploadedBy,
 		ExpiresAt:      time.Now().Add(BuildRetention()),
+		BuildDetails:   params.Details,
 	}
 	if err := s.buildRepo.InsertBuild(ctx, build); err != nil {
 		return nil, err
@@ -202,6 +210,66 @@ func (s *BuildService) ListBuilds(ctx context.Context, appId string) ([]types.Bu
 		return nil, err
 	}
 	return s.buildRepo.GetBuilds(ctx, appId, buildListLimit)
+}
+
+// GetBuild returns one build of appId.
+func (s *BuildService) GetBuild(ctx context.Context, appId string, buildId int64) (*types.Build, error) {
+	if err := s.enabled(); err != nil {
+		return nil, err
+	}
+	return s.buildRepo.GetBuild(ctx, appId, buildId)
+}
+
+// GetBuildContents lists the files inside a build's archive, in archive
+// order, leaving directories implied by the paths.
+func (s *BuildService) GetBuildContents(ctx context.Context, appId string, buildId int64) ([]types.BuildEntry, error) {
+	build, err := s.GetBuild(ctx, appId, buildId)
+	if err != nil {
+		return nil, err
+	}
+	file, err := s.OpenBuildFile(ctx, build)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Reader.Close()
+
+	// A zip is read from its end, so it needs random access: the local
+	// bucket hands back a file that has it; other storage is spooled first.
+	readerAt, ok := file.Reader.(io.ReaderAt)
+	if !ok {
+		spool, err := os.CreateTemp("", "xprem-build-*.apk")
+		if err != nil {
+			return nil, fmt.Errorf("failed to create a temporary file for the build: %w", err)
+		}
+		defer func() {
+			spool.Close()
+			os.Remove(spool.Name())
+		}()
+		if _, err := io.Copy(spool, file.Reader); err != nil {
+			return nil, fmt.Errorf("failed to read the build: %w", err)
+		}
+		readerAt = spool
+	}
+	archive, err := zip.NewReader(readerAt, build.Size)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open the build archive: %w", err)
+	}
+
+	entries := make([]types.BuildEntry, 0, min(len(archive.File), maxBuildEntries))
+	for _, entry := range archive.File {
+		if strings.HasSuffix(entry.Name, "/") {
+			continue
+		}
+		if len(entries) == maxBuildEntries {
+			break
+		}
+		entries = append(entries, types.BuildEntry{
+			Path:           entry.Name,
+			Size:           entry.UncompressedSize64,
+			CompressedSize: entry.CompressedSize64,
+		})
+	}
+	return entries, nil
 }
 
 // DeleteBuild removes the build's row, which is what revokes its share link.
@@ -250,10 +318,18 @@ func validateUploadBuildParams(params *UploadBuildParams) error {
 		"appVersion":     params.AppVersion,
 		"versionCode":    params.VersionCode,
 		"commitHash":     params.CommitHash,
+		"buildProfile":   params.Details.BuildProfile,
+		"gitBranch":      params.Details.GitBranch,
+		"sdkVersion":     params.Details.SdkVersion,
+		"cliVersion":     params.Details.CliVersion,
+		"buildHost":      params.Details.BuildHost,
 	} {
 		if err := optionalLabel(field, value); err != nil {
 			return err
 		}
+	}
+	if duration := params.Details.BuildDurationMs; duration != nil && *duration < 0 {
+		return validation.Errorf("buildDurationMs", "must not be negative")
 	}
 	// A commit message may span lines; the listing only has room for its
 	// subject anyway.

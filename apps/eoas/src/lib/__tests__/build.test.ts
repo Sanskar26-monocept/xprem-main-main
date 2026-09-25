@@ -66,6 +66,27 @@ describe('buildUploadUrl', () => {
     expect(url.searchParams.get('message')).toBe('Fix login');
     expect(url.searchParams.get('versionCode')).toBe('12');
     expect(url.searchParams.has('commitHash')).toBe(false);
+    expect(url.searchParams.has('gitDirty')).toBe(false);
+    expect(url.searchParams.has('buildDurationMs')).toBe(false);
+  });
+
+  it('carries how the build was made', () => {
+    const url = new URL(
+      buildUploadUrl('https://ota.example.com', 'app-1', {
+        channel: 'production',
+        fileName: 'app-release.apk',
+        buildProfile: 'release',
+        gitBranch: 'main',
+        gitDirty: false,
+        sdkVersion: '57.0.0',
+        cliVersion: 'eoas 2.3.0',
+        buildHost: 'Linux x64',
+        buildDurationMs: 0,
+      })
+    );
+    expect(url.searchParams.get('gitDirty')).toBe('false');
+    expect(url.searchParams.get('buildDurationMs')).toBe('0');
+    expect(url.searchParams.get('buildHost')).toBe('Linux x64');
   });
 });
 

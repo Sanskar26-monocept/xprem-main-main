@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // oneBuildRepo resolves a single share token to its build.
@@ -24,6 +26,11 @@ func (r *oneBuildRepo) InsertBuild(context.Context, *types.Build) error { return
 
 func (r *oneBuildRepo) GetBuilds(context.Context, string, int32) ([]types.Build, error) {
 	return []types.Build{r.build}, nil
+}
+
+func (r *oneBuildRepo) GetBuild(context.Context, string, int64) (*types.Build, error) {
+	found := r.build
+	return &found, nil
 }
 
 func (r *oneBuildRepo) GetBuildByShareToken(_ context.Context, shareToken string) (*types.Build, error) {
@@ -83,6 +90,37 @@ func TestExpiredShareLinkNoLongerServesTheBuild(t *testing.T) {
 	download := serveShare(h.DownloadSharedBuildHandler, build, "/install/x/download")
 	assert.Equal(t, http.StatusGone, download.Code)
 	assert.Empty(t, download.Header().Get("Content-Disposition"), "no file is offered")
+}
+
+func TestBuildResponseCarriesTheFileChecksumInHex(t *testing.T) {
+	build := shareTestBuild(time.Now().Add(time.Hour))
+	build.BlobHash = strings.Repeat("A", 43) // 32 zero bytes
+	assert.Equal(t, strings.Repeat("0", 64), NewBuildResponse(build).FileSha256)
+}
+
+func TestParseBuildDetails(t *testing.T) {
+	details, err := parseBuildDetails(url.Values{
+		"buildProfile":    {"release"},
+		"gitBranch":       {"main"},
+		"gitDirty":        {"true"},
+		"buildDurationMs": {"1137000"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "release", details.BuildProfile)
+	require.NotNil(t, details.GitDirty)
+	assert.True(t, *details.GitDirty)
+	require.NotNil(t, details.BuildDurationMs)
+	assert.Equal(t, int64(1137000), *details.BuildDurationMs)
+
+	empty, err := parseBuildDetails(url.Values{})
+	require.NoError(t, err)
+	assert.Nil(t, empty.GitDirty, "an older CLI says nothing about the tree")
+	assert.Nil(t, empty.BuildDurationMs)
+
+	for _, bad := range []url.Values{{"gitDirty": {"maybe"}}, {"buildDurationMs": {"-5"}}, {"buildDurationMs": {"soon"}}} {
+		_, err := parseBuildDetails(bad)
+		assert.Error(t, err, "%v", bad)
+	}
 }
 
 func TestBuildResponseReportsExpiry(t *testing.T) {

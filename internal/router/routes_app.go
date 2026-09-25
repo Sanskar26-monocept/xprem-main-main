@@ -96,6 +96,10 @@ func registerAppRoutes(
 	// link, so it takes the same permission as republishing an update.
 	app.route(http.MethodGet, "/builds", container.BuildsHandler.GetBuildsHandler,
 		AnyViewer())
+	app.route(http.MethodGet, "/builds/{BUILD_ID}", container.BuildsHandler.GetBuildHandler,
+		AnyViewer())
+	app.route(http.MethodGet, "/builds/{BUILD_ID}/contents", container.BuildsHandler.GetBuildContentsHandler,
+		AnyViewer())
 	app.route(http.MethodDelete, "/builds/{BUILD_ID}", container.BuildsHandler.DeleteBuildHandler,
 		NeedsPermission(rbac.PermUpdatePublish, rbac.FallbackAdminOnly))
 

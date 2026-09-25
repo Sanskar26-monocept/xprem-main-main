@@ -8,6 +8,7 @@ import {
   BuildMetadata,
   UploadedBuild,
   buildUploadUrl,
+  describeBuildHost,
   findReleaseApkAsync,
   formatSize,
 } from '../lib/build';
@@ -112,6 +113,7 @@ export default class Build extends Command {
     )?.runtimeVersion;
 
     let apkPath: string;
+    let buildDurationMs: number | undefined;
     if (flags.apk) {
       apkPath = path.resolve(flags.apk);
       if (!(await fs.pathExists(apkPath))) {
@@ -119,7 +121,9 @@ export default class Build extends Command {
         process.exit(1);
       }
     } else {
+      const buildStart = Date.now();
       await this.buildReleaseApkAsync(projectDir, packageRunner, env, flags.clean);
+      buildDurationMs = Date.now() - buildStart;
       const found = await findReleaseApkAsync(projectDir);
       if (!found) {
         Log.error(
@@ -143,6 +147,13 @@ export default class Build extends Command {
       message,
       commitHash,
       fileName: path.basename(apkPath),
+      buildProfile: 'release',
+      gitBranch: (await vcsClient.getBranchNameAsync().catch(() => null)) ?? undefined,
+      gitDirty: await vcsClient.hasUncommittedChangesAsync().catch(() => undefined),
+      sdkVersion: config.sdkVersion,
+      cliVersion: `eoas ${this.config.version}`,
+      buildHost: describeBuildHost(),
+      buildDurationMs,
     };
 
     const { size } = await fs.stat(apkPath);

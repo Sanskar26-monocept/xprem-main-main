@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"html/template"
@@ -8,6 +10,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 	"xprem/internal/services"
@@ -32,22 +35,29 @@ func NewBuildHandler(buildService *services.BuildService, cliAuthService *servic
 }
 
 // BuildResponse is a build as the CLI and the dashboard receive it: the stored
-// record plus the two public links derived from its share token, and whether
-// those links have expired by the server's clock.
+// record plus the two public links derived from its share token, whether
+// those links have expired by the server's clock, and the file's SHA-256 in
+// the hex form checksum tools print.
 type BuildResponse struct {
 	types.Build
 	ShareURL    string `json:"shareUrl"`
 	DownloadURL string `json:"downloadUrl"`
 	Expired     bool   `json:"expired"`
+	FileSha256  string `json:"fileSha256,omitempty"`
 }
 
 func NewBuildResponse(build types.Build) BuildResponse {
-	return BuildResponse{
+	response := BuildResponse{
 		Build:       build,
 		ShareURL:    services.BuildShareURL(build.ShareToken),
 		DownloadURL: services.BuildDownloadURL(build.ShareToken),
 		Expired:     build.IsExpired(time.Now()),
 	}
+	// The blob hash is the same digest, base64url-encoded to name the object.
+	if digest, err := base64.RawURLEncoding.DecodeString(build.BlobHash); err == nil {
+		response.FileSha256 = hex.EncodeToString(digest)
+	}
+	return response
 }
 
 // UploadBuildHandler receives the raw APK bytes as the request body; what the
@@ -62,6 +72,12 @@ func (h *BuildHandler) UploadBuildHandler(w http.ResponseWriter, r *http.Request
 	}
 	if maxSize := services.MaxBuildSize(); r.ContentLength > maxSize {
 		RenderError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("Build exceeds the maximum upload size of %d MB (BUILD_MAX_SIZE_MB)", maxSize>>20))
+		return
+	}
+
+	details, err := parseBuildDetails(query)
+	if err != nil {
+		RenderError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -80,6 +96,7 @@ func (h *BuildHandler) UploadBuildHandler(w http.ResponseWriter, r *http.Request
 		CommitHash:     query.Get("commitHash"),
 		FileName:       query.Get("fileName"),
 		UploadedBy:     uploadedBy,
+		Details:        details,
 	}, r.Body)
 	if err != nil {
 		RenderBuildError(w, err, "An internal error occurred while uploading the build.")
@@ -87,6 +104,34 @@ func (h *BuildHandler) UploadBuildHandler(w http.ResponseWriter, r *http.Request
 	}
 	log.Printf("📦 [BUILD] Stored %s build %d of app %s for channel %s (%d bytes)", build.Platform, build.Id, build.AppId, build.Channel, build.Size)
 	RenderJSON(w, http.StatusCreated, NewBuildResponse(*build))
+}
+
+// parseBuildDetails reads how the build was made from the upload's query
+// string. Every parameter is optional; a malformed one is refused rather than
+// silently dropped.
+func parseBuildDetails(query url.Values) (types.BuildDetails, error) {
+	details := types.BuildDetails{
+		BuildProfile: query.Get("buildProfile"),
+		GitBranch:    query.Get("gitBranch"),
+		SdkVersion:   query.Get("sdkVersion"),
+		CliVersion:   query.Get("cliVersion"),
+		BuildHost:    query.Get("buildHost"),
+	}
+	if raw := query.Get("gitDirty"); raw != "" {
+		dirty, err := strconv.ParseBool(raw)
+		if err != nil {
+			return details, fmt.Errorf("Invalid gitDirty: %q is not true or false", raw)
+		}
+		details.GitDirty = &dirty
+	}
+	if raw := query.Get("buildDurationMs"); raw != "" {
+		duration, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || duration < 0 {
+			return details, fmt.Errorf("Invalid buildDurationMs: %q is not a number of milliseconds", raw)
+		}
+		details.BuildDurationMs = &duration
+	}
+	return details, nil
 }
 
 // SharedBuildPageHandler renders the public install page of a share link.

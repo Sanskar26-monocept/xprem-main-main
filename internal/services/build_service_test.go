@@ -39,6 +39,16 @@ func (f *fakeBuildRepo) GetBuilds(_ context.Context, appId string, _ int32) ([]t
 	return out, nil
 }
 
+func (f *fakeBuildRepo) GetBuild(_ context.Context, appId string, buildId int64) (*types.Build, error) {
+	for _, build := range f.builds {
+		if build.AppId == appId && build.Id == buildId {
+			found := build
+			return &found, nil
+		}
+	}
+	return nil, &store.ErrResourceNotFound{Resource: "build", Identifier: "x"}
+}
+
 func (f *fakeBuildRepo) GetBuildByShareToken(_ context.Context, shareToken string) (*types.Build, error) {
 	for _, build := range f.builds {
 		if build.ShareToken == shareToken {
@@ -171,6 +181,73 @@ func TestUploadBuildExpiresAfterTheRetentionPeriod(t *testing.T) {
 		if build.IsExpired(time.Now()) || !build.IsExpired(build.ExpiresAt) {
 			t.Errorf("BUILD_RETENTION_DAYS=%q: expiry boundary is wrong", tc.env)
 		}
+	}
+}
+
+func TestUploadBuildKeepsHowItWasBuilt(t *testing.T) {
+	service, _ := newBuildTestService(t)
+	dirty := true
+	duration := int64(1_137_000)
+	params := androidParams()
+	params.Details = types.BuildDetails{
+		BuildProfile:    "release",
+		GitBranch:       "feature/login",
+		GitDirty:        &dirty,
+		SdkVersion:      "57.0.24",
+		CliVersion:      "build-apk.js (Node 24.1.0)",
+		BuildHost:       "Windows x64",
+		BuildDurationMs: &duration,
+	}
+
+	build, err := service.UploadBuild(context.Background(), params, bytes.NewReader(fakeAPK(t, "AndroidManifest.xml")))
+	if err != nil {
+		t.Fatalf("upload failed: %v", err)
+	}
+	stored, err := service.GetBuild(context.Background(), buildTestAppId, build.Id)
+	if err != nil {
+		t.Fatalf("GetBuild: %v", err)
+	}
+	if stored.GitBranch != "feature/login" || stored.GitDirty == nil || !*stored.GitDirty ||
+		stored.BuildDurationMs == nil || *stored.BuildDurationMs != duration || stored.BuildHost != "Windows x64" {
+		t.Errorf("details did not survive the upload: %+v", stored.BuildDetails)
+	}
+
+	negative := int64(-1)
+	params.Details = types.BuildDetails{BuildDurationMs: &negative}
+	_, err = service.UploadBuild(context.Background(), params, bytes.NewReader(fakeAPK(t, "AndroidManifest.xml")))
+	var valErr *validation.Error
+	if !errors.As(err, &valErr) {
+		t.Errorf("negative build duration: err = %v, want a validation error", err)
+	}
+}
+
+func TestGetBuildContentsListsTheFilesInTheAPK(t *testing.T) {
+	service, _ := newBuildTestService(t)
+	build, err := service.UploadBuild(context.Background(), androidParams(), bytes.NewReader(fakeAPK(t, "AndroidManifest.xml")))
+	if err != nil {
+		t.Fatalf("upload failed: %v", err)
+	}
+
+	entries, err := service.GetBuildContents(context.Background(), buildTestAppId, build.Id)
+	if err != nil {
+		t.Fatalf("GetBuildContents: %v", err)
+	}
+	var paths []string
+	for _, entry := range entries {
+		paths = append(paths, entry.Path)
+		if entry.Size == 0 {
+			t.Errorf("%s: size 0, want the uncompressed size", entry.Path)
+		}
+	}
+	if strings.Join(paths, ",") != "AndroidManifest.xml,classes.dex" {
+		t.Errorf("paths = %v", paths)
+	}
+
+	// Another app cannot read the build by guessing its id.
+	_, err = service.GetBuildContents(context.Background(), "00000000-0000-0000-0000-000000000000", build.Id)
+	var notFound *store.ErrResourceNotFound
+	if !errors.As(err, &notFound) {
+		t.Errorf("foreign app: err = %v, want not found", err)
 	}
 }
 

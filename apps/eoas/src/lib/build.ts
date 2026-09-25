@@ -1,4 +1,5 @@
 import fs from 'fs-extra';
+import os from 'os';
 import path from 'path';
 
 // Where `gradlew assembleRelease` writes the APK of the app module.
@@ -12,7 +13,23 @@ export type BuildMetadata = {
   message?: string;
   commitHash?: string;
   fileName: string;
+  // How the binary was made, shown on the build's page in the dashboard.
+  buildProfile?: string;
+  gitBranch?: string;
+  gitDirty?: boolean;
+  sdkVersion?: string;
+  cliVersion?: string;
+  buildHost?: string;
+  // Absent when an existing APK was uploaded (--apk) instead of built.
+  buildDurationMs?: number;
 };
+
+// describeBuildHost names the machine the way the dashboard shows it
+// ("Windows x64").
+export function describeBuildHost(): string {
+  const names: Record<string, string> = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
+  return `${names[process.platform] ?? process.platform} ${os.arch()}`;
+}
 
 // What the server answers an upload with (handlers.BuildResponse).
 export type UploadedBuild = {
@@ -68,6 +85,16 @@ export function buildUploadUrl(serverUrl: string, appId: string, metadata: Build
     // commit body would bloat the URL.
     ['message', metadata.message?.split('\n')[0].trim().slice(0, 255)],
     ['commitHash', metadata.commitHash],
+    ['buildProfile', metadata.buildProfile],
+    ['gitBranch', metadata.gitBranch],
+    ['gitDirty', metadata.gitDirty === undefined ? undefined : String(metadata.gitDirty)],
+    ['sdkVersion', metadata.sdkVersion],
+    ['cliVersion', metadata.cliVersion],
+    ['buildHost', metadata.buildHost],
+    [
+      'buildDurationMs',
+      metadata.buildDurationMs === undefined ? undefined : String(metadata.buildDurationMs),
+    ],
   ];
   for (const [key, value] of optional) {
     if (value) {
