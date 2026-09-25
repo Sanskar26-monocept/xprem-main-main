@@ -3,16 +3,27 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, Download, ExternalLink, Trash2 } from 'lucide-react';
 import { api, BuildRecord, describeApiError } from '@/lib/api';
 import { useSelectedApp } from '@/lib/SelectedAppContext';
+import { useSettings } from '@/lib/SettingsContext';
+import { formatRelativeTimestamp, formatTimestamp } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/PageHeader';
 import { DataTable } from '@/components/DataTable';
-import { TimestampCell } from '@/components/ui/timestamp-cell';
 import { DeleteDialog } from '@/components/ui/delete-dialog';
+import { GitCommitLink } from '@/components/GitCommitLink';
 import { useAppPermission } from '@/ee/lib/PermissionsContext';
+import apple from '@/assets/apple.svg';
+import android from '@/assets/android.svg';
 
 const BUILD_COMMAND = 'eoas build --channel production';
+
+type PlatformFilter = 'all' | BuildRecord['platform'];
+
+const PLATFORMS = {
+  android: { label: 'Android', icon: android },
+  ios: { label: 'iOS', icon: apple },
+} as const;
 
 const formatSize = (bytes: number) =>
   bytes >= 1 << 20 ? `${(bytes / (1 << 20)).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
@@ -22,20 +33,49 @@ const describeVersion = (build: BuildRecord) => {
   return build.versionCode ? `${build.appVersion} (${build.versionCode})` : build.appVersion;
 };
 
+// Height only: the Apple mark is 814x1000, so forcing it square stretches it.
+const PlatformIcon = ({
+  platform,
+  className,
+}: {
+  platform: BuildRecord['platform'];
+  className: string;
+}) => (
+  <img
+    src={PLATFORMS[platform].icon}
+    className={`w-auto brightness-0 dark:invert ${className}`}
+    alt={PLATFORMS[platform].label}
+  />
+);
+
 export const Builds = () => {
   // Display gating only: the server re-checks the permission on its route.
   const canDeleteBuilds = useAppPermission('update:publish', 'admin-only');
   const { selectedAppId } = useSelectedApp();
+  const { CONTROL_PLANE_ENABLED } = useSettings();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [buildToDelete, setBuildToDelete] = useState<BuildRecord | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [platformFilter, setPlatformFilter] = useState<PlatformFilter>('all');
 
   const buildsQuery = useQuery({
     queryKey: ['builds', selectedAppId],
     queryFn: () => api.getBuilds(),
     enabled: !!selectedAppId,
   });
+  // The app's repository URL turns a commit hash into a link to the commit.
+  const appDetailsQuery = useQuery({
+    queryKey: ['appDetails', selectedAppId],
+    queryFn: () => api.getApp(selectedAppId!),
+    enabled: !!selectedAppId && CONTROL_PLANE_ENABLED,
+  });
+
+  const builds = buildsQuery.data ?? [];
+  const visibleBuilds =
+    platformFilter === 'all' ? builds : builds.filter(build => build.platform === platformFilter);
+  const countFor = (filter: PlatformFilter) =>
+    filter === 'all' ? builds.length : builds.filter(build => build.platform === filter).length;
 
   const copy = async (text: string, what: string) => {
     try {
@@ -84,22 +124,74 @@ export const Builds = () => {
         }
       />
 
+      {builds.length > 0 && (
+        <div className="mb-3 flex w-fit rounded-lg border bg-muted/40 p-1">
+          {(['all', 'android', 'ios'] as const).map(option => {
+            const selected = platformFilter === option;
+            return (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setPlatformFilter(option)}
+                className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-xs transition ${
+                  selected
+                    ? 'bg-card font-medium text-foreground shadow-card'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}>
+                {option !== 'all' && <PlatformIcon platform={option} className="h-3.5" />}
+                {option === 'all' ? 'All' : PLATFORMS[option].label}
+                <span className="text-muted-foreground/70">{countFor(option)}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <DataTable
         loading={buildsQuery.isLoading}
         columns={[
           {
             header: 'Build',
             id: 'build',
-            cell: ({ row }: { row: { original: BuildRecord } }) => (
-              <div className="min-w-0">
-                <div className="font-medium">{describeVersion(row.original)}</div>
-                {row.original.message && (
-                  <div className="max-w-md truncate text-xs text-muted-foreground">
-                    {row.original.message}
+            cell: ({ row }: { row: { original: BuildRecord } }) => {
+              const build = row.original;
+              return (
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-muted/40">
+                    <PlatformIcon platform={build.platform} className="h-4" />
                   </div>
-                )}
-              </div>
-            ),
+                  <div className="min-w-0">
+                    <div className="flex items-baseline gap-2">
+                      <span className="whitespace-nowrap font-medium">
+                        {PLATFORMS[build.platform].label} build
+                      </span>
+                      <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                        {build.appVersion ? `v${describeVersion(build)}` : build.fileName}
+                      </span>
+                    </div>
+                    <div
+                      className="max-w-md truncate text-xs text-muted-foreground"
+                      title={build.message ? build.fileName : undefined}>
+                      {build.message || build.fileName}
+                    </div>
+                  </div>
+                </div>
+              );
+            },
+          },
+          {
+            header: 'Git ref',
+            accessorKey: 'commitHash',
+            cell: ({ row }: { row: { original: BuildRecord } }) =>
+              row.original.commitHash ? (
+                <GitCommitLink
+                  commitHash={row.original.commitHash}
+                  gitUrl={appDetailsQuery.data?.gitUrl}
+                />
+              ) : (
+                <span className="text-muted-foreground/60">—</span>
+              ),
           },
           {
             header: 'Channel',
@@ -131,7 +223,11 @@ export const Builds = () => {
             accessorKey: 'createdAt',
             cell: ({ row }: { row: { original: BuildRecord } }) => (
               <div>
-                <TimestampCell dateString={row.original.createdAt} compact />
+                <div
+                  className="whitespace-nowrap text-muted-foreground"
+                  title={formatTimestamp(row.original.createdAt, true) ?? undefined}>
+                  {formatRelativeTimestamp(row.original.createdAt) ?? '—'}
+                </div>
                 {row.original.uploadedBy && (
                   <div className="text-xs text-muted-foreground/70">
                     by {row.original.uploadedBy}
@@ -189,8 +285,12 @@ export const Builds = () => {
               ]
             : []),
         ]}
-        data={buildsQuery.data ?? []}
-        emptyMessage={`No builds yet. Run "${BUILD_COMMAND}" to upload a release APK.`}
+        data={visibleBuilds}
+        emptyMessage={
+          platformFilter === 'all'
+            ? `No builds yet. Run "${BUILD_COMMAND}" to upload a release APK.`
+            : `No ${PLATFORMS[platformFilter].label} builds yet.`
+        }
       />
 
       <DeleteDialog

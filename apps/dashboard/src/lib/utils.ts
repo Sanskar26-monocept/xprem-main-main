@@ -50,3 +50,26 @@ export function formatCompactTimestamp(
   });
   return `${dateStr} ${timeStr}`;
 }
+
+const relativeTimeFormat = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+
+// "13 days ago": the coarsest unit that still says something, so a recent
+// timestamp reads in minutes and an old one in months or years.
+export function formatRelativeTimestamp(dateString: string | null | undefined): string | null {
+  if (!dateString) return null;
+  const d = new Date(dateString);
+  if (isNaN(d.getTime())) return null;
+  const seconds = Math.round((d.getTime() - Date.now()) / 1000);
+  const units: [Intl.RelativeTimeFormatUnit, number][] = [
+    ['year', 365 * 24 * 3600],
+    ['month', 30 * 24 * 3600],
+    ['day', 24 * 3600],
+    ['hour', 3600],
+    ['minute', 60],
+  ];
+  for (const [unit, size] of units) {
+    if (Math.abs(seconds) >= size)
+      return relativeTimeFormat.format(Math.round(seconds / size), unit);
+  }
+  return relativeTimeFormat.format(0, 'minute');
+}

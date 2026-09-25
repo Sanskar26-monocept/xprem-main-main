@@ -63,3 +63,4 @@ CLAUDE.md
 
 # Build outputs
 apps/*/dist/
+deploy/

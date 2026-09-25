@@ -106,6 +106,7 @@ func (h *BuildHandler) SharedBuildPageHandler(w http.ResponseWriter, r *http.Req
 	err = sharePageTemplate.Execute(w, sharePageData{
 		Build:       build,
 		Title:       buildTitle(build),
+		Platform:    platformLabel(build.Platform),
 		Size:        formatSize(build.Size),
 		Uploaded:    build.CreatedAt.UTC().Format("2 Jan 2006, 15:04 UTC"),
 		DownloadURL: services.BuildDownloadURL(build.ShareToken),
@@ -194,6 +195,13 @@ func buildTitle(build *types.Build) string {
 	return build.FileName
 }
 
+func platformLabel(platform types.Platform) string {
+	if platform == types.PlatformIOS {
+		return "iOS"
+	}
+	return "Android"
+}
+
 func formatSize(size int64) string {
 	const mb = 1 << 20
 	if size >= mb {
@@ -205,6 +213,7 @@ func formatSize(size int64) string {
 type sharePageData struct {
 	Build       *types.Build
 	Title       string
+	Platform    string
 	Size        string
 	Uploaded    string
 	DownloadURL string
@@ -242,7 +251,7 @@ var sharePageTemplate = template.Must(template.New("share").Parse(`<!doctype htm
 </head>
 <body>
 <main class="card">
-  <span class="badge">Android · {{.Build.Channel}}</span>
+  <span class="badge">{{.Platform}} · {{.Build.Channel}}</span>
   <h1>{{.Title}}</h1>
   <p class="sub">{{if .Build.Message}}{{.Build.Message}}{{else}}Release build{{end}}</p>
   <dl>
