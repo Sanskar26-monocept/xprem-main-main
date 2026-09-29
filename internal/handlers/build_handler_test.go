@@ -84,6 +84,8 @@ func TestSharePageShowsWhenTheLinkExpires(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "Link expires")
 	assert.Contains(t, w.Body.String(), build.ExpiresAt.UTC().Format("2 Jan 2006"))
 	assert.Contains(t, w.Body.String(), "Download APK")
+	// A QR code of the page itself, inline since the CSP allows only data: images.
+	assert.Contains(t, w.Body.String(), `<img src="data:image/png;base64,`)
 }
 
 func TestExpiredShareLinkNoLongerServesTheBuild(t *testing.T) {
@@ -94,6 +96,7 @@ func TestExpiredShareLinkNoLongerServesTheBuild(t *testing.T) {
 	assert.Equal(t, http.StatusGone, page.Code)
 	assert.Contains(t, page.Body.String(), "Link expired")
 	assert.NotContains(t, page.Body.String(), "Download APK")
+	assert.NotContains(t, page.Body.String(), "data:image/png", "no code for a dead link")
 
 	download := serveShare(h.DownloadSharedBuildHandler, build, "/install/x/download")
 	assert.Equal(t, http.StatusGone, download.Code)

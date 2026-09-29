@@ -43,6 +43,7 @@ import {
 } from '@/pages/Builds/format';
 import { ExpiryLabel, PlatformIcon } from '@/pages/Builds/components';
 import { ApkContents } from './ApkContents';
+import { InstallButton } from './InstallDialog';
 import { ProjectFiles } from './ProjectFiles';
 
 const shortHash = (hash: string) => hash.slice(0, 7);
@@ -437,7 +438,10 @@ export const BuildDetails = () => {
               <h2 className="font-semibold">Build artifact</h2>
               <Badge variant="secondary">APK</Badge>
             </div>
-            <ArtifactMenu build={build} />
+            <div className="flex items-center gap-2">
+              <InstallButton build={build} />
+              <ArtifactMenu build={build} />
+            </div>
           </div>
           <InfoTable
             columns={[

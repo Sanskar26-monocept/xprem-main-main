@@ -20,6 +20,7 @@ import (
 	"xprem/internal/validation"
 
 	"github.com/gorilla/mux"
+	qrcode "github.com/skip2/go-qrcode"
 )
 
 // apkContentType is what makes Android offer to install the file instead of
@@ -195,6 +196,7 @@ func (h *BuildHandler) SharedBuildPageHandler(w http.ResponseWriter, r *http.Req
 		w.WriteHeader(http.StatusGone)
 		err = shareExpiredTemplate.Execute(w, data)
 	} else {
+		data.QRCode = shareQRCode(services.BuildShareURL(build.ShareToken))
 		err = sharePageTemplate.Execute(w, data)
 	}
 	if err != nil {
@@ -294,6 +296,18 @@ func platformLabel(platform types.Platform) string {
 	return "Android"
 }
 
+// shareQRCode encodes the install page's own address, for opening it on a
+// phone from a computer. A data: URL, since the page's CSP allows no other
+// image source; empty when encoding fails, which only drops the code.
+func shareQRCode(shareURL string) template.URL {
+	png, err := qrcode.Encode(shareURL, qrcode.Medium, 320)
+	if err != nil {
+		log.Printf("⚠️  [BUILD] QR code encoding failed: %v", err)
+		return ""
+	}
+	return template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(png))
+}
+
 func formatShareTime(t time.Time) string {
 	return t.UTC().Format("2 Jan 2006, 15:04 UTC")
 }
@@ -314,6 +328,7 @@ type sharePageData struct {
 	Uploaded    string
 	Expires     string
 	DownloadURL string
+	QRCode      template.URL
 }
 
 const shareStyles = `
@@ -335,6 +350,11 @@ dd { margin:0; word-break:break-word; }
 .btn { display:block; text-align:center; text-decoration:none; background:var(--accent); color:var(--accent-fg);
   font-weight:600; padding:14px; border-radius:10px; }
 .hint { color:var(--muted); font-size:13px; margin:16px 0 0; }
+.qr { display:flex; align-items:center; gap:16px; margin:20px 0 0; padding:16px; border:1px solid var(--border); border-radius:12px; }
+.qr img { width:128px; height:128px; flex-shrink:0; background:#fff; padding:6px; border-radius:8px; image-rendering:pixelated; }
+.qr p { margin:0; color:var(--muted); font-size:13px; }
+.qr strong { display:block; color:var(--fg); font-size:14px; margin-bottom:4px; }
+@media (pointer: coarse), (max-width: 520px) { .qr { display:none; } }
 `
 
 var sharePageTemplate = template.Must(template.New("share").Parse(`<!doctype html>
@@ -362,6 +382,10 @@ var sharePageTemplate = template.Must(template.New("share").Parse(`<!doctype htm
   </dl>
   <a class="btn" href="{{.DownloadURL}}">Download APK</a>
   <p class="hint">Open this page on your Android device. After the download, tap the file to install it; you may need to allow installs from your browser under “Install unknown apps”.</p>
+  {{if .QRCode}}<div class="qr">
+    <img src="{{.QRCode}}" alt="QR code linking to this page">
+    <p><strong>Scan with your phone</strong>Open the Camera app and point it at this code, then tap the link that appears to open this page on the device.</p>
+  </div>{{end}}
 </main>
 </body>
 </html>`))
