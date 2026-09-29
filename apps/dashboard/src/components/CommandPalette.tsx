@@ -3,11 +3,12 @@ import {
   BadgeCheck,
   Box,
   CircleUser,
+  Cpu,
   FileText,
   GitBranch,
-  HardDriveDownload,
   Info,
   KeyRound,
+  Layers,
   Radio,
   ScrollText,
   Settings,
@@ -63,7 +64,7 @@ export const CommandPalette = ({
   const appNavigation: NavigationItem[] = selectedAppId
     ? [
         ...(CONTROL_PLANE_ENABLED
-          ? [{ label: 'Updates', path: '/updates', icon: HardDriveDownload }]
+          ? [{ label: 'Update groups', path: '/updates', icon: Layers }]
           : []),
         // Every Observe page is its own destination, so each is reachable
         // directly: "logs" or "releases" is what people type, not "observe".
@@ -76,6 +77,7 @@ export const CommandPalette = ({
           : []),
         { label: 'Channels', path: '/channels', icon: Box },
         { label: 'Branches', path: '/branches', icon: GitBranch },
+        { label: 'Runtimes', path: '/runtimes', icon: Cpu },
         ...(CONTROL_PLANE_ENABLED ? [{ label: 'Builds', path: '/builds', icon: Smartphone }] : []),
         { label: 'App info', path: '/app-info', icon: Info },
         ...(CONTROL_PLANE_ENABLED

@@ -26,6 +26,7 @@ import { RouteErrorBoundary } from '@/components/RouteErrorBoundary';
 import { Branches } from '@/pages/Branches';
 import { Builds } from '@/pages/Builds';
 import { BuildDetails } from '@/pages/BuildDetails';
+import { Runtimes } from '@/pages/Runtimes';
 import { UpdateDetails } from '@/pages/UpdateDetails';
 import { useSettings } from '@/lib/SettingsContext';
 
@@ -114,6 +115,7 @@ export const App = () => {
                           element={withLayout(withApp(<Channels />))}
                         />
                         <Route path="/branches" element={withLayout(withApp(<Branches />))} />
+                        <Route path="/runtimes" element={withLayout(withApp(<Runtimes />))} />
                         <Route
                           path="/branches/:branchName"
                           element={withLayout(withApp(<Branches />))}

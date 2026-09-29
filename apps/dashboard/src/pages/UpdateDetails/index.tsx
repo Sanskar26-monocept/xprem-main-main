@@ -125,7 +125,7 @@ export const UpdateDetails = () => {
       className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
       <ArrowLeft className="h-4 w-4" />
       {fromFeed ? (
-        'All updates'
+        'All update groups'
       ) : (
         <>
           <span className="truncate">{branch}</span>

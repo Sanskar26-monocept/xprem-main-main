@@ -58,7 +58,14 @@ type FeedGroup = {
 };
 
 type FeedFilterKey =
-  'branch' | 'runtimeVersion' | 'platform' | 'uuid' | 'groupId' | 'commitHash' | 'from' | 'to';
+  | 'branch'
+  | 'runtimeVersion'
+  | 'platform'
+  | 'uuid'
+  | 'groupId'
+  | 'commitHash'
+  | 'from'
+  | 'to';
 
 type FeedFilters = Record<FeedFilterKey, string>;
 type DebouncedFilterKey = 'uuid' | 'groupId' | 'commitHash';
@@ -412,7 +419,7 @@ export const Updates = () => {
   return (
     <div className="w-full">
       <PageHeader
-        title="Updates"
+        title="Update groups"
         actions={
           canPublishUpdate && (
             <Button variant="outline" onClick={() => setIsRollbackOpen(true)}>

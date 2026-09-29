@@ -6,12 +6,14 @@ import {
   ChevronDown,
   ChartNoAxesCombined,
   CircleUser,
+  CloudDownload,
+  Cpu,
   Fingerprint,
   ScrollText,
-  HardDriveDownload,
   GitBranch,
   Info,
   KeyRound,
+  Layers,
   LogOut,
   Monitor,
   Moon,
@@ -154,6 +156,80 @@ const ObserveNav = ({ onNavigate }: { onNavigate?: () => void }) => {
                 to={`${to}${carried}`}
                 onClick={() => onNavigate?.()}
                 title={page.question}
+                className={clsx(
+                  'flex items-center gap-2.5 rounded-md px-3 py-1.5 text-[13px] transition-colors',
+                  active
+                    ? 'bg-accent font-medium text-foreground'
+                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+                )}>
+                <page.icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>{page.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Everything about OTA delivery under one entry, the way EAS's sidebar groups
+// it: what devices ask for (channels), what was published (update groups),
+// where it was published (branches) and for which binaries (runtimes).
+const OtaNav = ({ onNavigate }: { onNavigate?: () => void }) => {
+  const { pathname } = useLocation();
+  const { CONTROL_PLANE_ENABLED } = useSettings();
+  const navigationId = useId();
+  const pages = [
+    { to: '/channels', label: 'Channels', icon: Box },
+    // The publish-group feed needs the database, like the page itself.
+    ...(CONTROL_PLANE_ENABLED ? [{ to: '/updates', label: 'Update groups', icon: Layers }] : []),
+    { to: '/branches', label: 'Branches', icon: GitBranch },
+    { to: '/runtimes', label: 'Runtimes', icon: Cpu },
+  ];
+  const isPageActive = (to: string) => pathname === to || pathname.startsWith(`${to}/`);
+  const isActive = pages.some(page => isPageActive(page.to));
+  const [isOpen, setIsOpen] = useState(isActive);
+  useEffect(() => {
+    if (isActive) setIsOpen(true);
+  }, [isActive]);
+
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        aria-controls={navigationId}
+        onClick={() => setIsOpen(open => !open)}
+        className={clsx(
+          'flex w-full items-center gap-2.5 rounded-md border border-transparent px-3 py-2 text-left text-sm transition-all duration-150 motion-reduce:transition-none',
+          isActive
+            ? 'border-primary/20 bg-primary/10 font-medium text-foreground'
+            : 'text-muted-foreground hover:border-border hover:bg-accent/70 hover:text-foreground'
+        )}>
+        <CloudDownload className="h-4 w-4" strokeWidth={1.75} />
+        <span className="flex-1">Over-the-air updates</span>
+        <ChevronDown
+          className={clsx(
+            'h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none',
+            isOpen && 'rotate-180'
+          )}
+        />
+      </button>
+
+      {isOpen && (
+        <div id={navigationId} className="ml-4 mt-0.5 space-y-0.5 border-l border-border/70 pl-2">
+          {pages.map(page => {
+            const active = isPageActive(page.to);
+            return (
+              <Link
+                key={page.to}
+                to={page.to}
+                onClick={event => {
+                  if (pathname === page.to) event.preventDefault();
+                  onNavigate?.();
+                }}
+                aria-current={active ? 'page' : undefined}
                 className={clsx(
                   'flex items-center gap-2.5 rounded-md px-3 py-1.5 text-[13px] transition-colors',
                   active
@@ -333,18 +409,8 @@ export function AppSidebar({
             <>
               <SectionLabel>Application</SectionLabel>
               <div className="space-y-0.5">
-                {CONTROL_PLANE_ENABLED && (
-                  <NavLink to="/updates" icon={HardDriveDownload} onNavigate={onNavigate}>
-                    Updates
-                  </NavLink>
-                )}
+                <OtaNav onNavigate={onNavigate} />
                 {CONTROL_PLANE_ENABLED && <ObserveNav onNavigate={onNavigate} />}
-                <NavLink to="/channels" icon={Box} onNavigate={onNavigate}>
-                  Channels
-                </NavLink>
-                <NavLink to="/branches" icon={GitBranch} onNavigate={onNavigate}>
-                  Branches
-                </NavLink>
                 {CONTROL_PLANE_ENABLED && (
                   <NavLink to="/builds" icon={Smartphone} onNavigate={onNavigate}>
                     Builds
