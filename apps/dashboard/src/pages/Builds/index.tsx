@@ -1,13 +1,11 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
-import { Copy, Download, ExternalLink } from 'lucide-react';
 import { api, BuildRecord } from '@/lib/api';
 import { useSelectedApp } from '@/lib/SelectedAppContext';
 import { useSettings } from '@/lib/SettingsContext';
 import { formatRelativeTimestamp, formatTimestamp } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
-import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/PageHeader';
 import { DataTable } from '@/components/DataTable';
@@ -194,40 +192,6 @@ export const Builds = () => {
                 )}
               </div>
             ),
-          },
-          {
-            header: 'Share',
-            id: 'share',
-            cell: ({ row }: { row: { original: BuildRecord } }) =>
-              availabilityOf(row.original) === 'expired' ? (
-                <span className="whitespace-nowrap text-xs text-muted-foreground/70">
-                  Link no longer works
-                </span>
-              ) : (
-                // Its buttons act on their own, not as a click on the row.
-                <div className="flex items-center gap-1" onClick={event => event.stopPropagation()}>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => copy(row.original.shareUrl, 'Install link')}>
-                    <Copy className="h-3.5 w-3.5" /> Copy link
-                  </Button>
-                  <Button variant="ghost" size="sm" className="h-8 w-8 p-0" asChild>
-                    <a
-                      href={row.original.shareUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      title="Open install page">
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                  </Button>
-                  <Button variant="ghost" size="sm" className="h-8 w-8 p-0" asChild>
-                    <a href={row.original.downloadUrl} rel="noreferrer" title="Download APK">
-                      <Download className="h-3.5 w-3.5" />
-                    </a>
-                  </Button>
-                </div>
-              ),
           },
         ]}
         data={visibleBuilds}
