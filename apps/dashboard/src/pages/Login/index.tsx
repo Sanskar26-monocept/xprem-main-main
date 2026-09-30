@@ -14,6 +14,20 @@ import { Navigate, useNavigate } from 'react-router';
 import { api, ApiProblemError } from '@/lib/api.ts';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { SsoLoginButton } from '@/ee/components/SsoLoginButton';
+import { dashboardBasename, isRootLogin, loginPath } from '@/lib/basename.ts';
+
+// A full navigation, for the two places the router cannot go: from the root
+// sign-in page into /dashboard, and from /dashboard/login out to the root.
+const HardRedirect = ({ to }: { to: string }) => {
+  useEffect(() => {
+    window.location.replace(to);
+  }, [to]);
+  return null;
+};
+
+// Served at the root, the sign-in page is outside the dashboard's router, so
+// "go to the dashboard" is a page load rather than a route change.
+const dashboardHref = (path: string) => `${dashboardBasename()}${path}`;
 
 const FormSchema = z.object({
   email: z.string().email({
@@ -82,7 +96,8 @@ export const Login = () => {
       // whose declarative Navigate reads the entry again; clearing first would
       // hand that render a null and send the user to the home page. The
       // destination page clears it.
-      navigate(peekReturnTo() ?? '/');
+      if (isRootLogin()) window.location.replace(dashboardHref(peekReturnTo() ?? '/'));
+      else navigate(peekReturnTo() ?? '/');
       return;
     }
     setSignInNotice(SSO_ERROR_MESSAGES[errorCode ?? ''] ?? SSO_ERROR_MESSAGES.sso_failed);
@@ -93,7 +108,8 @@ export const Login = () => {
       try {
         const response = await api.login(data.email, data.password);
         setTokens(response.token, response.refreshToken);
-        navigate(peekReturnTo() ?? '/');
+        if (isRootLogin()) window.location.assign(dashboardHref(peekReturnTo() ?? '/'));
+        else navigate(peekReturnTo() ?? '/');
       } catch (error) {
         // A 403 means the credentials were right but the account may not use
         // this door: SSO is enforced for it, or it is waiting for approval.
@@ -126,7 +142,15 @@ export const Login = () => {
   // sends an already-signed-in visitor of /login straight to the dashboard.
   if (isAuthenticated()) {
     // peek, not clear: render-safe, and the destination page clears the entry.
+    if (isRootLogin()) return <HardRedirect to={dashboardHref(peekReturnTo() ?? '/')} />;
     return <Navigate to={peekReturnTo() ?? '/'} replace />;
+  }
+
+  // An old /dashboard/login link or bookmark: the sign-in page's address is
+  // the root one now. The query and fragment travel along, the SSO callback's
+  // tokens included.
+  if (!isRootLogin() && loginPath() !== `${dashboardBasename()}/login`) {
+    return <HardRedirect to={loginPath() + window.location.search + window.location.hash} />;
   }
 
   return (
@@ -134,8 +158,16 @@ export const Login = () => {
       <div className="w-full max-w-sm">
         <div className="rounded-lg border bg-card p-8 shadow-elevated">
           <div className="mb-8 flex flex-col items-center text-center">
-            <img src={wordmarkOnLight} alt="ReleaseX" className="h-14 w-48 object-cover dark:hidden" />
-            <img src={wordmark} alt="ReleaseX" className="hidden h-14 w-48 object-cover dark:block" />
+            <img
+              src={wordmarkOnLight}
+              alt="ReleaseX"
+              className="h-14 w-48 object-cover dark:hidden"
+            />
+            <img
+              src={wordmark}
+              alt="ReleaseX"
+              className="hidden h-14 w-48 object-cover dark:block"
+            />
             <p className="text-sm text-muted-foreground">
               Sign in to manage your over-the-air updates
             </p>

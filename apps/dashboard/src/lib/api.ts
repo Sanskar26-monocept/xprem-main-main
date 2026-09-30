@@ -1,5 +1,5 @@
 import { getRefreshToken, getToken, logout, saveReturnTo, setTokens } from '@/lib/auth.ts';
-import { dashboardBasename } from '@/lib/basename.ts';
+import { dashboardBasename, loginPath } from '@/lib/basename.ts';
 
 export type APIProblemPayload = {
   title: string;
@@ -1079,7 +1079,7 @@ export class ApiClient {
     if (currentPath && currentPath !== '/login') {
       saveReturnTo(currentPath + window.location.search);
     }
-    window.location.assign(`${basename}/login`);
+    window.location.assign(loginPath());
   }
 
   public async login(email: string, password: string) {

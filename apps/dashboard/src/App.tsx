@@ -46,7 +46,9 @@ function withApp(children: ReactNode) {
 
 const DashboardHome = () => {
   const { CONTROL_PLANE_ENABLED } = useSettings();
-  return <Navigate to={CONTROL_PLANE_ENABLED ? '/updates' : '/branches'} replace />;
+  // The project Overview is the home page, as on EAS. A stateless server has
+  // no Observe pages, so it keeps landing on its branches.
+  return <Navigate to={CONTROL_PLANE_ENABLED ? '/observe/overview' : '/branches'} replace />;
 };
 
 // The update feed is control-plane only (a stateless server has no update

@@ -47,6 +47,13 @@ func registerDashboardAssets(r *mux.Router) {
 			http.Redirect(w, r, config.PublicHref("/dashboard/"), http.StatusFound)
 		})
 	}
+	// The sign-in page also answers at the root, so the address people type
+	// is the short one. It is the dashboard's own entry point: its <base href>
+	// still names /dashboard/, so the build's relative assets resolve, and
+	// signing in is a full navigation into /dashboard.
+	r.Path("/login").Methods(http.MethodGet, http.MethodHead).HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		serveIndexWithBaseHref(w, r, filepath.Join(dashboardPath, "index.html"))
+	})
 	r.PathPrefix("/dashboard").Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/dashboard/env.js" {
 			w.Header().Set("Content-Type", "application/javascript")
