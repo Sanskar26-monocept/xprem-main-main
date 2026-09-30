@@ -502,6 +502,43 @@ func (s *PostgresIdentityStore) CountOnlineDevices(ctx context.Context, appID st
 	return count, nil
 }
 
+// SummarizeDevices describes the devices seen since a point in time, on the
+// same filters as CountOnlineDevices.
+func (s *PostgresIdentityStore) SummarizeDevices(ctx context.Context, appID string, since time.Time, query DeviceQuery) (FleetSummary, error) {
+	appUUID, err := store.ParsePgUUID(appID)
+	if err != nil {
+		return FleetSummary{}, err
+	}
+	filters, err := deviceFilterParams(query)
+	if err != nil {
+		return FleetSummary{}, err
+	}
+	row, err := s.engine.Queries.SummarizeDevices(ctx, pgdb.SummarizeDevicesParams{
+		AppID:           appUUID,
+		Since:           pgtype.Timestamptz{Time: since, Valid: true},
+		Filters:         filters.metadata,
+		EasClientID:     filters.clientIDs,
+		CurrentUpdateID: filters.updateIDs,
+		PublishGroup:    filters.publishGroups,
+		Branch:          query.Branches,
+		RuntimeVersion:  query.RuntimeVersions,
+		Platform:        query.Platforms,
+		DeviceModel:     query.DeviceModels,
+		OsName:          query.OSNames,
+		OsVersion:       query.OSVersions,
+		CountryCode:     query.CountryCodes,
+	})
+	if err != nil {
+		return FleetSummary{}, fmt.Errorf("summarizing devices: %w", err)
+	}
+	return FleetSummary{
+		Devices:         row.Devices,
+		Updates:         row.Updates,
+		AppVersions:     row.AppVersions,
+		RuntimeVersions: row.RuntimeVersions,
+	}, nil
+}
+
 // SearchMetadataValues returns top values of one key ranked by device count, optionally
 // narrowed by a substring.
 func (s *PostgresIdentityStore) SearchMetadataValues(ctx context.Context, appID string, key string, search string, limit int) ([]ValueCount, error) {

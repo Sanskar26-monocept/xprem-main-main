@@ -69,6 +69,7 @@ type Store interface {
 	ListDevices(ctx context.Context, appID string, query DeviceQuery, limit int, cursor *DeviceCursor) ([]Device, *DeviceCursor, error)
 	GetDevice(ctx context.Context, appID string, easClientID string) (*Device, error)
 	CountOnlineDevices(ctx context.Context, appID string, since time.Time, query DeviceQuery) (int64, error)
+	SummarizeDevices(ctx context.Context, appID string, since time.Time, query DeviceQuery) (FleetSummary, error)
 	UpdateHealthByIDs(ctx context.Context, appID string, updateIDs []string) (map[string]UpdateHealth, error)
 }
 
@@ -130,6 +131,20 @@ func (s *Service) CountOnlineDevices(ctx context.Context, appID string, window t
 		window = MaxOnlineWindow
 	}
 	return s.store.CountOnlineDevices(ctx, appID, time.Now().UTC().Add(-window), query)
+}
+
+// SummarizeDevices describes the devices seen since a point in time, from the
+// registry alone: it answers the same whether or not telemetry is collected.
+// A start older than MaxSummaryWindow, or in the future, is clamped.
+func (s *Service) SummarizeDevices(ctx context.Context, appID string, since time.Time, query DeviceQuery) (FleetSummary, error) {
+	now := time.Now().UTC()
+	if earliest := now.Add(-MaxSummaryWindow); since.Before(earliest) {
+		since = earliest
+	}
+	if since.After(now) {
+		since = now
+	}
+	return s.store.SummarizeDevices(ctx, appID, since, query)
 }
 
 // UpdateHealthByIDs serves the dashboard's update-health display: MAU and launch failures per update.

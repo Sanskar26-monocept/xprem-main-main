@@ -367,6 +367,9 @@ const (
 	// DefaultOnlineWindow is how recently a device must have pinged the server to count as online.
 	DefaultOnlineWindow = 20 * time.Minute
 	MaxOnlineWindow     = 24 * time.Hour
+	// MaxSummaryWindow bounds how far back the fleet summary looks, matching
+	// the longest period the Observe overview accepts.
+	MaxSummaryWindow = 90 * 24 * time.Hour
 
 	// DefaultDevicesPageSize and MaxDevicesPageSize bound the inventory page.
 	DefaultDevicesPageSize = 50
@@ -382,6 +385,17 @@ type Place struct {
 	CountryCode string
 	Lat         *float64
 	Lng         *float64
+}
+
+// FleetSummary is what the registry knows of the devices seen over a period:
+// how many there were, and how many distinct updates, store versions and
+// runtime versions they ran. A device whose release is unknown counts as a
+// device but adds no value to the distinct counts.
+type FleetSummary struct {
+	Devices         int64 `json:"devices"`
+	Updates         int64 `json:"updates"`
+	AppVersions     int64 `json:"appVersions"`
+	RuntimeVersions int64 `json:"runtimeVersions"`
 }
 
 // ValueCount is one autocomplete suggestion for a metadata key.

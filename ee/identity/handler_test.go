@@ -26,11 +26,12 @@ type fakeStore struct {
 	devices map[string]*Device
 	values  []ValueCount
 	// listDevices lets a test control pagination output.
-	listDevices func(query DeviceQuery, limit int, cursor *DeviceCursor) ([]Device, *DeviceCursor, error)
-	upsertErr   error
-	health      map[string]UpdateHealth
-	onlineSince time.Time
-	onlineQuery DeviceQuery
+	listDevices  func(query DeviceQuery, limit int, cursor *DeviceCursor) ([]Device, *DeviceCursor, error)
+	upsertErr    error
+	health       map[string]UpdateHealth
+	onlineSince  time.Time
+	summarySince time.Time
+	onlineQuery  DeviceQuery
 }
 
 func newFakeStore() *fakeStore {
@@ -72,6 +73,12 @@ func (f *fakeStore) CountOnlineDevices(_ context.Context, _ string, since time.T
 	return int64(len(f.devices)), nil
 }
 
+func (f *fakeStore) SummarizeDevices(_ context.Context, _ string, since time.Time, query DeviceQuery) (FleetSummary, error) {
+	f.summarySince = since
+	f.onlineQuery = query
+	return FleetSummary{Devices: int64(len(f.devices)), Updates: 1, AppVersions: 1, RuntimeVersions: 1}, nil
+}
+
 func (f *fakeStore) GetDevice(_ context.Context, _ string, easClientID string) (*Device, error) {
 	return f.devices[easClientID], nil
 }
@@ -104,6 +111,7 @@ func serve(handler *IdentityHandler, method, path, body string) *httptest.Respon
 	router.HandleFunc("/api/apps/{APP_ID}/identity/devices/{EAS_CLIENT_ID}", handler.GetDeviceHandler).Methods(http.MethodGet)
 	router.HandleFunc("/api/apps/{APP_ID}/identity/update-health", handler.UpdateHealthHandler).Methods(http.MethodGet)
 	router.HandleFunc("/api/apps/{APP_ID}/identity/online", handler.OnlineDevicesHandler).Methods(http.MethodGet)
+	router.HandleFunc("/api/apps/{APP_ID}/identity/summary", handler.DeviceSummaryHandler).Methods(http.MethodGet)
 	req := httptest.NewRequestWithContext(context.Background(), method, path, strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
@@ -460,6 +468,35 @@ func TestOnlineDevicesHandlerAppliesFilters(t *testing.T) {
 	require.Equal(t, []string{"FR"}, store.onlineQuery.CountryCodes)
 
 	require.Equal(t, http.StatusBadRequest, serve(h, http.MethodGet, appPath+"/online?updateId=not-a-uuid", "").Code)
+}
+
+func TestDeviceSummaryHandler(t *testing.T) {
+	store := newFakeStore()
+	store.devices["a"] = &Device{EASClientID: "a"}
+	store.devices["b"] = &Device{EASClientID: "b"}
+	h := NewIdentityHandler(licensedService(store))
+
+	rec := serve(h, http.MethodGet, appPath+"/summary", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	var body FleetSummary
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.EqualValues(t, 2, body.Devices)
+	require.WithinDuration(t, time.Now().UTC().Add(-24*time.Hour), store.summarySince, time.Minute)
+
+	from := time.Now().UTC().Add(-7 * 24 * time.Hour).Truncate(time.Second)
+	rec = serve(h, http.MethodGet, appPath+"/summary?platform=android&branch=main&from="+from.Format(time.RFC3339), "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.True(t, from.Equal(store.summarySince))
+	require.Equal(t, []string{"android"}, store.onlineQuery.Platforms)
+	require.Equal(t, []string{"main"}, store.onlineQuery.Branches)
+
+	// A start past the cap is clamped, so one request cannot scan the whole registry.
+	rec = serve(h, http.MethodGet, appPath+"/summary?from=2000-01-01T00:00:00Z", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.WithinDuration(t, time.Now().UTC().Add(-MaxSummaryWindow), store.summarySince, time.Minute)
+
+	require.Equal(t, http.StatusBadRequest, serve(h, http.MethodGet, appPath+"/summary?from=yesterday", "").Code)
+	require.Equal(t, http.StatusBadRequest, serve(h, http.MethodGet, appPath+"/summary?updateId=not-a-uuid", "").Code)
 }
 
 // A hand-written URL can repeat one filter key far more times than any dashboard control would.

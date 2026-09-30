@@ -124,6 +124,8 @@ func registerAppRoutes(
 		NeedsPermission(rbac.PermIdentityRead, rbac.FallbackAnyMember))
 	app.route(http.MethodGet, "/identity/online", container.IdentityHandler.OnlineDevicesHandler,
 		NeedsPermission(rbac.PermIdentityRead, rbac.FallbackAnyMember))
+	app.route(http.MethodGet, "/identity/summary", container.IdentityHandler.DeviceSummaryHandler,
+		NeedsPermission(rbac.PermIdentityRead, rbac.FallbackAnyMember))
 	app.route(http.MethodGet, "/identity/schema", container.IdentityHandler.GetSchemaHandler,
 		NeedsPermission(rbac.PermIdentityRead, rbac.FallbackAnyMember))
 	app.route(http.MethodPut, "/identity/schema/{KEY}", container.IdentityHandler.UpsertSchemaKeyHandler,

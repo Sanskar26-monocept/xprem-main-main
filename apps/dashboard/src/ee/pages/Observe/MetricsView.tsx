@@ -2,7 +2,7 @@
 // This file is governed by the Mercure Technologies Enterprise Edition License
 // (see ee/LICENSE); it is NOT covered by the MIT license of this repository.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Info, ServerCrash } from 'lucide-react';
 import { api, ObserveBreakdownDimension, ObserveMetric } from '@/lib/api';
@@ -256,8 +256,7 @@ const MetricSection = ({
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const breakdownQuery = useQuery({
     queryKey: ['observe', 'breakdown', api.getAppId(), metric.id, dimension, filters.query],
-    queryFn: () =>
-      api.getObserveBreakdown(metric.id, dimension!, filters.query, { points: true }),
+    queryFn: () => api.getObserveBreakdown(metric.id, dimension!, filters.query, { points: true }),
     // No condition gate here: the view no longer renders a card that cannot
     // answer the current split, so a card that exists is one worth asking.
     enabled: dimension != null,
@@ -618,6 +617,29 @@ export const MetricsView = ({ filters }: { filters: ObserveFilters }) => {
     filters.state.channel.length > 0 ||
     filters.state.updateId.length > 0 ||
     filters.state.updateGroupId.length > 0;
+  // Opening the page with nothing picked lands on the production channel, so
+  // the adoption and launch-failure curves show without a click. Once per
+  // visit: clearing the channel afterwards is a choice, and it stays cleared.
+  const defaultScopeApplied = useRef(false);
+  const defaultChannelsQuery = useQuery({
+    queryKey: ['channels', api.getAppId()],
+    queryFn: () => api.getChannels(),
+    enabled: !scoped && !defaultScopeApplied.current,
+  });
+  const { setFilters } = filters;
+  useEffect(() => {
+    if (defaultScopeApplied.current) return;
+    if (scoped) {
+      defaultScopeApplied.current = true;
+      return;
+    }
+    const channels = defaultChannelsQuery.data;
+    if (!channels) return;
+    defaultScopeApplied.current = true;
+    const served = channels.filter(channel => channel.branchName);
+    const target = served.find(channel => channel.releaseChannelName === 'production') ?? served[0];
+    if (target) setFilters({ channel: target.releaseChannelName });
+  }, [defaultChannelsQuery.data, scoped, setFilters]);
   // Health comes from update_health_snapshots, which the server aggregates per
   // update: the manifest poll it is built from carries the update, its branch
   // and the platform, and nothing about the hardware. So the split drives this

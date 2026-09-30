@@ -1669,6 +1669,31 @@ WHERE d.app_id = $1
   AND (coalesce(cardinality(sqlc.arg('runtime_version')::text[]), 0) = 0 OR d.runtime_version = ANY(sqlc.arg('runtime_version')::text[]))
   AND (coalesce(cardinality(sqlc.arg('platform')::text[]), 0) = 0 OR d.platform = ANY(sqlc.arg('platform')::text[]));
 
+-- The Overview's fleet tiles when there is no telemetry store: what the
+-- registry knows of the devices seen since the period start, on the same
+-- filters as CountOnlineDevices. A NULL release column is "unknown", so it is
+-- left out of the distinct counts rather than counted as one more value.
+-- name: SummarizeDevices :one
+SELECT
+  count(*) AS devices,
+  count(DISTINCT d.current_update_id) AS updates,
+  count(DISTINCT d.app_version) AS app_versions,
+  count(DISTINCT d.runtime_version) AS runtime_versions
+FROM device_identity d
+WHERE d.app_id = $1
+  AND d.last_seen_at > sqlc.arg('since')::timestamptz
+  AND (coalesce(cardinality(sqlc.arg('filters')::jsonb[]), 0) = 0 OR d.metadata @> ANY(sqlc.arg('filters')::jsonb[]))
+  AND (coalesce(cardinality(sqlc.arg('eas_client_id')::uuid[]), 0) = 0 OR d.eas_client_id = ANY(sqlc.arg('eas_client_id')::uuid[]))
+  AND (coalesce(cardinality(sqlc.arg('current_update_id')::uuid[]), 0) = 0 OR d.current_update_id = ANY(sqlc.arg('current_update_id')::uuid[]))
+  AND (coalesce(cardinality(sqlc.arg('publish_group')::uuid[]), 0) = 0 OR d.publish_group = ANY(sqlc.arg('publish_group')::uuid[]))
+  AND (coalesce(cardinality(sqlc.arg('device_model')::text[]), 0) = 0 OR d.device_model = ANY(sqlc.arg('device_model')::text[]))
+  AND (coalesce(cardinality(sqlc.arg('os_name')::text[]), 0) = 0 OR d.os_name = ANY(sqlc.arg('os_name')::text[]))
+  AND (coalesce(cardinality(sqlc.arg('os_version')::text[]), 0) = 0 OR d.os_version = ANY(sqlc.arg('os_version')::text[]))
+  AND (coalesce(cardinality(sqlc.arg('country_code')::text[]), 0) = 0 OR d.country_code = ANY(sqlc.arg('country_code')::text[]))
+  AND (coalesce(cardinality(sqlc.arg('branch')::text[]), 0) = 0 OR d.branch_name = ANY(sqlc.arg('branch')::text[]))
+  AND (coalesce(cardinality(sqlc.arg('runtime_version')::text[]), 0) = 0 OR d.runtime_version = ANY(sqlc.arg('runtime_version')::text[]))
+  AND (coalesce(cardinality(sqlc.arg('platform')::text[]), 0) = 0 OR d.platform = ANY(sqlc.arg('platform')::text[]));
+
 -- Same lookup, one row: the flattener needs both the branch and the publish
 -- group of an update, and one round trip beats two. publish_group is NULL for
 -- updates from older CLIs and for rollback markers, which is why the caller

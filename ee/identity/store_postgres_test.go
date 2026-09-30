@@ -1907,3 +1907,42 @@ func TestAStickyFailureReportDoesNotBlockResolutionAfterMovingOn(t *testing.T) {
 	require.True(t, failureResolved(t, pool, appID, device, failed, FailureTypeUpdate),
 		"a device that has moved past the update is clear, whatever its poll keeps repeating")
 }
+
+// The Overview's fleet tiles without telemetry. A device on an unknown update
+// or with no reported store version still counts as a device, but adds nothing
+// to the distinct counts, and one seen before the period start is left out.
+func TestSummarizeDevices(t *testing.T) {
+	store, pool := setupIdentityStore(t)
+	appID := seedApp(t, pool)
+	ctx := context.Background()
+
+	first, second := uuid.NewString(), uuid.NewString()
+	seedPublishedUpdate(t, pool, appID, first)
+	seedGroupedUpdate(t, pool, appID, second, uuid.NewString(), 2)
+
+	a, b, c, embedded, stale := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	require.NoError(t, store.TouchDevice(ctx, appID, a, nil, observed(first), DeviceInfo{AppVersion: "1.0.0"}))
+	require.NoError(t, store.TouchDevice(ctx, appID, b, nil, observed(first), DeviceInfo{AppVersion: "1.0.0"}))
+	require.NoError(t, store.TouchDevice(ctx, appID, c, nil, observed(second), DeviceInfo{AppVersion: "1.1.0"}))
+	require.NoError(t, store.TouchDevice(ctx, appID, embedded, nil, observed(uuid.NewString()), DeviceInfo{}))
+	require.NoError(t, store.TouchDevice(ctx, appID, stale, nil, observed(second), DeviceInfo{AppVersion: "0.9.0"}))
+	_, err := pool.Exec(ctx,
+		"UPDATE device_identity SET last_seen_at = now() - interval '3 days' WHERE app_id = $1 AND eas_client_id = $2",
+		appID, stale)
+	require.NoError(t, err)
+
+	since := time.Now().UTC().Add(-24 * time.Hour)
+	summary, err := store.SummarizeDevices(ctx, appID, since, DeviceQuery{})
+	require.NoError(t, err)
+	require.Equal(t, FleetSummary{Devices: 4, Updates: 2, AppVersions: 2, RuntimeVersions: 2}, summary)
+
+	// The stale device is back in once the period reaches it.
+	wider, err := store.SummarizeDevices(ctx, appID, time.Now().UTC().Add(-7*24*time.Hour), DeviceQuery{})
+	require.NoError(t, err)
+	require.Equal(t, FleetSummary{Devices: 5, Updates: 2, AppVersions: 3, RuntimeVersions: 2}, wider)
+
+	// Same filters as the online count: the grouped update is android.
+	android, err := store.SummarizeDevices(ctx, appID, since, DeviceQuery{Platforms: []string{"android"}})
+	require.NoError(t, err)
+	require.Equal(t, FleetSummary{Devices: 1, Updates: 1, AppVersions: 1, RuntimeVersions: 1}, android)
+}

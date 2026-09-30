@@ -1793,6 +1793,19 @@ export class ApiClient {
       { method: 'GET' }
     );
   }
+  // What the device registry knows of the devices seen since `from`, on the
+  // same filters as the online count. Answered from Postgres, so it works on a
+  // server with no telemetry store.
+  public async getDeviceSummary(query: IdentityDeviceQuery = {}, from?: string) {
+    const search = observeSearchParams(query);
+    if (from) search.set('from', from);
+    return this.request<{
+      devices: number;
+      updates: number;
+      appVersions: number;
+      runtimeVersions: number;
+    }>(`${this.appScope()}/identity/summary?${search.toString()}`, { method: 'GET' });
+  }
   // The conditions a timing can be filtered on, and the values each takes. The
   // ranges are cut server-side, so they are read from there rather than
   // restated: a bucket renamed in Go would otherwise leave the picker offering

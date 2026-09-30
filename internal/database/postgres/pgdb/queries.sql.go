@@ -6150,6 +6150,81 @@ func (q *Queries) StoreUpdateUUID(ctx context.Context, arg StoreUpdateUUIDParams
 	)
 }
 
+const summarizeDevices = `-- name: SummarizeDevices :one
+SELECT
+  count(*) AS devices,
+  count(DISTINCT d.current_update_id) AS updates,
+  count(DISTINCT d.app_version) AS app_versions,
+  count(DISTINCT d.runtime_version) AS runtime_versions
+FROM device_identity d
+WHERE d.app_id = $1
+  AND d.last_seen_at > $2::timestamptz
+  AND (coalesce(cardinality($3::jsonb[]), 0) = 0 OR d.metadata @> ANY($3::jsonb[]))
+  AND (coalesce(cardinality($4::uuid[]), 0) = 0 OR d.eas_client_id = ANY($4::uuid[]))
+  AND (coalesce(cardinality($5::uuid[]), 0) = 0 OR d.current_update_id = ANY($5::uuid[]))
+  AND (coalesce(cardinality($6::uuid[]), 0) = 0 OR d.publish_group = ANY($6::uuid[]))
+  AND (coalesce(cardinality($7::text[]), 0) = 0 OR d.device_model = ANY($7::text[]))
+  AND (coalesce(cardinality($8::text[]), 0) = 0 OR d.os_name = ANY($8::text[]))
+  AND (coalesce(cardinality($9::text[]), 0) = 0 OR d.os_version = ANY($9::text[]))
+  AND (coalesce(cardinality($10::text[]), 0) = 0 OR d.country_code = ANY($10::text[]))
+  AND (coalesce(cardinality($11::text[]), 0) = 0 OR d.branch_name = ANY($11::text[]))
+  AND (coalesce(cardinality($12::text[]), 0) = 0 OR d.runtime_version = ANY($12::text[]))
+  AND (coalesce(cardinality($13::text[]), 0) = 0 OR d.platform = ANY($13::text[]))
+`
+
+type SummarizeDevicesParams struct {
+	AppID           pgtype.UUID        `json:"app_id"`
+	Since           pgtype.Timestamptz `json:"since"`
+	Filters         [][]byte           `json:"filters"`
+	EasClientID     []pgtype.UUID      `json:"eas_client_id"`
+	CurrentUpdateID []pgtype.UUID      `json:"current_update_id"`
+	PublishGroup    []pgtype.UUID      `json:"publish_group"`
+	DeviceModel     []string           `json:"device_model"`
+	OsName          []string           `json:"os_name"`
+	OsVersion       []string           `json:"os_version"`
+	CountryCode     []string           `json:"country_code"`
+	Branch          []string           `json:"branch"`
+	RuntimeVersion  []string           `json:"runtime_version"`
+	Platform        []string           `json:"platform"`
+}
+
+type SummarizeDevicesRow struct {
+	Devices         int64 `json:"devices"`
+	Updates         int64 `json:"updates"`
+	AppVersions     int64 `json:"app_versions"`
+	RuntimeVersions int64 `json:"runtime_versions"`
+}
+
+// The Overview's fleet tiles when there is no telemetry store: what the
+// registry knows of the devices seen since the period start, on the same
+// filters as CountOnlineDevices. A NULL release column is "unknown", so it is
+// left out of the distinct counts rather than counted as one more value.
+func (q *Queries) SummarizeDevices(ctx context.Context, arg SummarizeDevicesParams) (SummarizeDevicesRow, error) {
+	row := q.db.QueryRow(ctx, summarizeDevices,
+		arg.AppID,
+		arg.Since,
+		arg.Filters,
+		arg.EasClientID,
+		arg.CurrentUpdateID,
+		arg.PublishGroup,
+		arg.DeviceModel,
+		arg.OsName,
+		arg.OsVersion,
+		arg.CountryCode,
+		arg.Branch,
+		arg.RuntimeVersion,
+		arg.Platform,
+	)
+	var i SummarizeDevicesRow
+	err := row.Scan(
+		&i.Devices,
+		&i.Updates,
+		&i.AppVersions,
+		&i.RuntimeVersions,
+	)
+	return i, err
+}
+
 const topIdentityValues = `-- name: TopIdentityValues :many
 SELECT value, device_count FROM identity_value_stats
 WHERE app_id = $1 AND key = $2

@@ -365,6 +365,39 @@ func (h *IdentityHandler) OnlineDevicesHandler(w http.ResponseWriter, r *http.Re
 	handlers.RenderJSON(w, http.StatusOK, onlineDevicesResponse{Online: count, WindowMinutes: int(min(window, MaxOnlineWindow).Minutes())})
 }
 
+// DeviceSummaryHandler answers the Overview's fleet tiles from the registry:
+// devices seen since `from` (default: the last 24 hours) and the distinct
+// updates, store versions and runtime versions they ran. It takes the same
+// filters as the inventory, and works with no telemetry store at all.
+func (h *IdentityHandler) DeviceSummaryHandler(w http.ResponseWriter, r *http.Request) {
+	now := time.Now().UTC()
+	since := now.Add(-24 * time.Hour)
+	if raw := r.URL.Query().Get("from"); raw != "" {
+		parsed, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			handlers.RenderError(w, http.StatusBadRequest, "'from' must be an RFC 3339 timestamp.")
+			return
+		}
+		since = parsed
+	}
+	service, ok := h.requireService(w, false)
+	if !ok {
+		handlers.RenderJSON(w, http.StatusOK, FleetSummary{})
+		return
+	}
+	appID := mux.Vars(r)["APP_ID"]
+	deviceQuery, ok := parseDeviceQuery(w, r, service, appID)
+	if !ok {
+		return
+	}
+	summary, err := service.SummarizeDevices(r.Context(), appID, since, deviceQuery)
+	if err != nil {
+		renderIdentityServiceError(w, err)
+		return
+	}
+	handlers.RenderJSON(w, http.StatusOK, summary)
+}
+
 func (h *IdentityHandler) GetDeviceHandler(w http.ResponseWriter, r *http.Request) {
 	service, ok := h.requireService(w, true)
 	if !ok {

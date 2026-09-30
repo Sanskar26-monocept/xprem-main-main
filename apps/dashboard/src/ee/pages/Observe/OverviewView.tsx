@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
   Box,
+  Cpu,
   GitBranch,
   MousePointerClick,
   MapPin,
@@ -89,6 +90,34 @@ export const OverviewView = ({ filters }: { filters: ObserveFilters }) => {
     placeholderData: previous => previous,
     enabled: canBrowseDevices,
   });
+  // Without a telemetry store the fleet tiles come from the same registry as
+  // the presence tile: devices seen over the period and what they ran. Only
+  // asked for once the overview has said telemetry is off.
+  const telemetryOff = overview?.available === false;
+  const summaryQuery = useQuery({
+    queryKey: ['identity', 'summary', api.getAppId(), filters.registryQuery, filters.query.from],
+    queryFn: () => api.getDeviceSummary(filters.registryQuery, filters.query.from),
+    refetchInterval: liveInterval(filters.live, filters.periodSpec),
+    placeholderData: previous => previous,
+    enabled: canBrowseDevices && telemetryOff,
+  });
+
+  const onlineTile = (
+    <StatTile
+      icon={Radio}
+      label="Online now"
+      value={onlineQuery.isError || !canBrowseDevices ? null : (onlineQuery.data?.online ?? 0)}
+      hint={
+        !canBrowseDevices
+          ? 'Counting live devices reads the device registry, which you do not have permission to browse.'
+          : onlineQuery.isError
+            ? 'The device registry did not answer, so this count is unknown.'
+            : filters.registryHonorsAll
+              ? `Pinged in the last ${onlineQuery.data?.windowMinutes ?? 20} minutes, any route`
+              : `Pinged in the last ${onlineQuery.data?.windowMinutes ?? 20} minutes. Build and channel filters do not narrow this one.`
+      }
+    />
+  );
 
   if (overviewQuery.isLoading) {
     return (
@@ -114,7 +143,53 @@ export const OverviewView = ({ filters }: { filters: ObserveFilters }) => {
     );
   }
 
-  if (overview?.available === false) return <TelemetryUnavailable />;
+  if (telemetryOff) {
+    const fleet = canBrowseDevices && !summaryQuery.isError ? summaryQuery.data : undefined;
+    const figure = (value: number | undefined) =>
+      !canBrowseDevices || summaryQuery.isError ? null : (value ?? 0);
+    const period = filters.periodSpec.label.toLowerCase();
+    return (
+      <div className="space-y-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {onlineTile}
+          <StatTile
+            icon={Smartphone}
+            label="Devices"
+            value={figure(fleet?.devices)}
+            hint={`Installs that checked for updates, ${period}`}
+          />
+          <StatTile
+            icon={Box}
+            label="OTA updates"
+            value={figure(fleet?.updates)}
+            hint="Distinct updates those devices run"
+          />
+          <StatTile
+            icon={GitBranch}
+            label="App versions"
+            value={figure(fleet?.appVersions)}
+            hint="Store versions in the field"
+          />
+          <StatTile
+            icon={Cpu}
+            label="Runtime versions"
+            value={figure(fleet?.runtimeVersions)}
+            hint="Runtimes of the updates they run"
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {!canBrowseDevices
+            ? 'These figures read the device registry, which you do not have permission to browse.'
+            : summaryQuery.isError
+              ? 'The device registry did not answer, so these figures are unknown.'
+              : filters.registryHonorsAll
+                ? 'From the update checks every installed app makes. Sessions, events and the map need telemetry.'
+                : 'From the update checks every installed app makes. Build and channel filters do not narrow these figures.'}
+        </p>
+        <TelemetryUnavailable />
+      </div>
+    );
+  }
 
   const summary = overview?.summary;
 
@@ -122,22 +197,7 @@ export const OverviewView = ({ filters }: { filters: ObserveFilters }) => {
     <div className="space-y-5">
       {summary && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
-          <StatTile
-            icon={Radio}
-            label="Online now"
-            value={
-              onlineQuery.isError || !canBrowseDevices ? null : (onlineQuery.data?.online ?? 0)
-            }
-            hint={
-              !canBrowseDevices
-                ? 'Counting live devices reads the device registry, which you do not have permission to browse.'
-                : onlineQuery.isError
-                  ? 'The device registry did not answer, so this count is unknown.'
-                  : filters.registryHonorsAll
-                    ? `Pinged in the last ${onlineQuery.data?.windowMinutes ?? 20} minutes, any route`
-                    : `Pinged in the last ${onlineQuery.data?.windowMinutes ?? 20} minutes. Build and channel filters do not narrow this one.`
-            }
-          />
+          {onlineTile}
           {/* "Devices", not "users": expo-observe identifies an install, and
               one person with two phones is two of these. */}
           <StatTile
