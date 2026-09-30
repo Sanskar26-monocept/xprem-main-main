@@ -367,12 +367,12 @@ export function AppSidebar({
 
               <SectionLabel>Deploy</SectionLabel>
               <div className="space-y-0.5">
-                <OtaNav onNavigate={onNavigate} />
                 {CONTROL_PLANE_ENABLED && (
                   <NavLink to="/builds" icon={Smartphone} onNavigate={onNavigate}>
                     Builds
                   </NavLink>
                 )}
+                <OtaNav onNavigate={onNavigate} />
               </div>
 
               <SectionLabel>Application</SectionLabel>
