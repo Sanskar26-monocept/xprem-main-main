@@ -308,8 +308,8 @@ export function AppSidebar({
         {/* The wordmark svg carries its own padding, so the container has no px:
             the mark's internal margin lands where px-5 used to. */}
         <div className="pb-2 pt-5">
-          <img src={wordmarkOnLight} alt="xprem" className="h-8 w-32 object-cover dark:hidden" />
-          <img src={wordmark} alt="xprem" className="hidden h-8 w-32 object-cover dark:block" />
+          <img src={wordmarkOnLight} alt="ReleaseX" className="h-8 w-32 object-cover dark:hidden" />
+          <img src={wordmark} alt="ReleaseX" className="hidden h-8 w-32 object-cover dark:block" />
         </div>
 
         <div className="px-3 pt-3">

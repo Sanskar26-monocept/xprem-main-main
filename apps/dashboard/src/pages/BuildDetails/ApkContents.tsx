@@ -42,7 +42,7 @@ export const ApkContents = ({ buildId, fileName }: { buildId: number; fileName: 
           <p className="p-3 text-sm text-muted-foreground">
             {contentsQuery.error instanceof ApiProblemError
               ? contentsQuery.error.detail
-              : "This server can't list build contents yet. It needs the latest xprem server version."}
+              : "This server can't list build contents yet. It needs the latest ReleaseX server version."}
           </p>
         ) : entries ? (
           <FileTree entries={entries} rootName={fileName} />

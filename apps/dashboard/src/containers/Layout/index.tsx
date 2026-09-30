@@ -20,9 +20,9 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
   const appName = selectedApp?.name || selectedApp?.id;
 
   useEffect(() => {
-    document.title = appName ? `${appName} | xprem` : 'xprem';
+    document.title = appName ? `${appName} | ReleaseX` : 'ReleaseX';
     return () => {
-      document.title = 'xprem';
+      document.title = 'ReleaseX';
     };
   }, [appName]);
 
@@ -52,8 +52,8 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
           <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border/80 bg-background/95 px-4 backdrop-blur lg:hidden">
             {/* -ml-5 cancels the wordmark's internal left padding at this scale. */}
             <div className="-ml-5">
-              <img src={wordmarkOnLight} alt="xprem" className="h-8 w-32 object-cover dark:hidden" />
-              <img src={wordmark} alt="xprem" className="hidden h-8 w-32 object-cover dark:block" />
+              <img src={wordmarkOnLight} alt="ReleaseX" className="h-8 w-32 object-cover dark:hidden" />
+              <img src={wordmark} alt="ReleaseX" className="hidden h-8 w-32 object-cover dark:block" />
             </div>
             <Button
               variant="ghost"

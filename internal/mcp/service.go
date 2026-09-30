@@ -28,7 +28,7 @@ func NewMCPService(configurators ...ConfigureServer) *MCPService {
 		server := mcpprot.NewServer(&mcpprot.Implementation{
 			Name:    "xprem",
 			Version: version.Version,
-			Title:   "xprem",
+			Title:   "ReleaseX",
 		}, &mcpprot.ServerOptions{SchemaCache: schemas})
 		principal := services.PrincipalFromContext(req.Context())
 		for _, configure := range configurators {

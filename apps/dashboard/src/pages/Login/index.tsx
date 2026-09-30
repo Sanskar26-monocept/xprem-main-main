@@ -134,8 +134,8 @@ export const Login = () => {
       <div className="w-full max-w-sm">
         <div className="rounded-lg border bg-card p-8 shadow-elevated">
           <div className="mb-8 flex flex-col items-center text-center">
-            <img src={wordmarkOnLight} alt="xprem" className="h-14 w-48 object-cover dark:hidden" />
-            <img src={wordmark} alt="xprem" className="hidden h-14 w-48 object-cover dark:block" />
+            <img src={wordmarkOnLight} alt="ReleaseX" className="h-14 w-48 object-cover dark:hidden" />
+            <img src={wordmark} alt="ReleaseX" className="hidden h-14 w-48 object-cover dark:block" />
             <p className="text-sm text-muted-foreground">
               Sign in to manage your over-the-air updates
             </p>

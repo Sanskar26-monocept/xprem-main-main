@@ -38,7 +38,7 @@ export const ProjectFiles = ({ buildId }: { buildId: number }) => {
             </TooltipTrigger>
             <TooltipContent className="max-w-xs text-sm leading-snug">
               This is a listing of the files in the project the build was made from, sent by the
-              upload script. It is not your source code: xprem never receives the project, so its
+              upload script. It is not your source code: ReleaseX never receives the project, so its
               files can't be downloaded or recovered from here.
             </TooltipContent>
           </Tooltip>
@@ -55,7 +55,7 @@ export const ProjectFiles = ({ buildId }: { buildId: number }) => {
           <p className="p-3 text-sm text-muted-foreground">
             {filesQuery.error instanceof ApiProblemError
               ? filesQuery.error.detail
-              : "This server can't show project files yet. It needs the latest xprem server version."}
+              : "This server can't show project files yet. It needs the latest ReleaseX server version."}
           </p>
         ) : files == null ? (
           <p className="p-3 text-sm text-muted-foreground">
