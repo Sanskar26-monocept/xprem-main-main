@@ -111,6 +111,20 @@ func (s *PostgresAppStore) UpdateAppGitURLByID(ctx context.Context, id string, g
 	return nil
 }
 
+func (s *PostgresAppStore) UpdateAppObserveIngestionPausedByID(ctx context.Context, id string, paused bool) error {
+	commandTag, err := s.engine.Queries.UpdateAppObserveIngestionPausedByID(ctx, pgdb.UpdateAppObserveIngestionPausedByIDParams{
+		Paused: paused,
+		ID:     ToPgUUID(id),
+	})
+	if err != nil {
+		return fmt.Errorf("failed to update app observe ingestion in database: %w", err)
+	}
+	if commandTag.RowsAffected() == 0 {
+		return &ErrResourceNotFound{Resource: "app", Identifier: id}
+	}
+	return nil
+}
+
 func safeStr(p *string) string {
 	if p == nil {
 		return ""
@@ -128,6 +142,8 @@ func (s *PostgresAppStore) GetAppByID(ctx context.Context, id string) (config.Ap
 		Id:     row.ID.String(),
 		Name:   row.Name,
 		GitURL: safeStr(row.GitUrl),
+
+		ObserveIngestionPaused: row.ObserveIngestionPaused,
 		Keys: config.KeysConfig{
 			Mode: func() config.KeysMode {
 				if row.KeysMode != nil {

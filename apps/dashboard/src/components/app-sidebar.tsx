@@ -324,23 +324,27 @@ export function AppSidebar({
                     API tokens
                   </NavLink>
                 )}
+                <NavLink to="/settings" icon={Settings} onNavigate={onNavigate}>
+                  Settings
+                </NavLink>
               </div>
 
               <div className="mx-3 mt-5 border-t border-border/70" />
             </>
           )}
 
-          <SectionLabel>Server</SectionLabel>
-          <div className="space-y-0.5">
-            <NavLink to="/settings" icon={Settings} onNavigate={onNavigate}>
-              Settings
-            </NavLink>
-            {CONTROL_PLANE_ENABLED && (
-              <NavLink to="/license" icon={BadgeCheck} onNavigate={onNavigate}>
-                License
-              </NavLink>
-            )}
-          </div>
+          {/* Settings are the selected app's, under Application above; what
+              is left here is server-wide and needs the control plane. */}
+          {CONTROL_PLANE_ENABLED && (
+            <>
+              <SectionLabel>Server</SectionLabel>
+              <div className="space-y-0.5">
+                <NavLink to="/license" icon={BadgeCheck} onNavigate={onNavigate}>
+                  License
+                </NavLink>
+              </div>
+            </>
+          )}
 
           {/* Who signs in and how: accounts on one side, SSO on the other.
               Both are control-plane, admin-managed concerns. */}

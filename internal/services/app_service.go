@@ -31,6 +31,7 @@ type AppRepository interface {
 	GetApps(ctx context.Context) ([]config.AppDescriptor, error)
 	UpdateAppNameByID(ctx context.Context, id string, newName string) error
 	UpdateAppGitURLByID(ctx context.Context, id string, gitURL string) error
+	UpdateAppObserveIngestionPausedByID(ctx context.Context, id string, paused bool) error
 	GetAppByID(ctx context.Context, id string) (config.AppConfig, error)
 }
 
@@ -212,6 +213,30 @@ func (s *AppService) UpdateAppName(ctx context.Context, app config.AppConfig, ne
 		TargetDisplay: newName,
 		AppID:         app.Id,
 		Metadata:      map[string]any{"name": newName, "previous_name": app.Name},
+	})
+	return nil
+}
+
+// SetObserveIngestionPaused turns expo-observe ingestion for one app off or
+// back on. Batches sent while paused are accepted and dropped.
+func (s *AppService) SetObserveIngestionPaused(ctx context.Context, app config.AppConfig, paused bool) error {
+	if app.ObserveIngestionPaused == paused {
+		return nil
+	}
+	if err := s.appRepo.UpdateAppObserveIngestionPausedByID(ctx, app.Id, paused); err != nil {
+		return err
+	}
+	displayName := app.Name
+	if displayName == "" {
+		displayName = app.Id
+	}
+	recordManagementEvent(ctx, s.onAuditEvent, auditlog.Event{
+		Action:        auditlog.ActionAppObserveIngestionUpdated,
+		TargetType:    "app",
+		TargetID:      app.Id,
+		TargetDisplay: displayName,
+		AppID:         app.Id,
+		Metadata:      map[string]any{"paused": paused},
 	})
 	return nil
 }

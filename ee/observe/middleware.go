@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"xprem/config"
 	"xprem/internal/cache"
+	"xprem/internal/dashboard"
 	"xprem/internal/services"
 
 	"github.com/gorilla/mux"
@@ -19,7 +20,16 @@ const appExistenceTTLSeconds = 60
 const (
 	appKnownCacheValue   = "1"
 	appUnknownCacheValue = "0"
+	// The app exists but its ingestion is switched off in its settings.
+	appPausedCacheValue = "paused"
 )
+
+// acceptPausedBatch answers a batch for a paused app with the same 204 a stored
+// batch gets, so the SDK discards it instead of retrying, and stores nothing.
+func acceptPausedBatch(w http.ResponseWriter) {
+	observeBatch(resultPaused)
+	w.WriteHeader(http.StatusNoContent)
+}
 
 // CachedAppResolverMiddleware validates {APP_ID} against the registry like
 // AppResolverMiddleware, but memoizes both outcomes so a flood of requests
@@ -36,7 +46,7 @@ func CachedAppResolverMiddleware(appRepo services.AppRepository) func(http.Handl
 				return
 			}
 
-			cacheKey := "observe:app_exists:" + appID
+			cacheKey := dashboard.ObserveAppCacheKey(appID)
 			switch c.Get(cacheKey) {
 			case appKnownCacheValue:
 				next.ServeHTTP(w, r)
@@ -44,11 +54,20 @@ func CachedAppResolverMiddleware(appRepo services.AppRepository) func(http.Handl
 			case appUnknownCacheValue:
 				w.WriteHeader(http.StatusNotFound)
 				return
+			case appPausedCacheValue:
+				acceptPausedBatch(w)
+				return
 			}
 
-			if _, err := appRepo.GetAppByID(r.Context(), appID); err != nil {
+			app, err := appRepo.GetAppByID(r.Context(), appID)
+			if err != nil {
 				_ = c.Set(cacheKey, appUnknownCacheValue, &ttl)
 				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			if app.ObserveIngestionPaused {
+				_ = c.Set(cacheKey, appPausedCacheValue, &ttl)
+				acceptPausedBatch(w)
 				return
 			}
 			_ = c.Set(cacheKey, appKnownCacheValue, &ttl)

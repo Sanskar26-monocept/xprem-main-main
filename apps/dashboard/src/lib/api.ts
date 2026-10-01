@@ -100,6 +100,9 @@ export type AppDetails = AppDescriptor & {
   keys: KeysConfig;
   gitUrl?: string;
   createdAt?: number;
+  // True while expo-observe batches from this app are accepted and dropped.
+  // Absent from servers older than the per-app switch, which always ingest.
+  observeIngestionPaused?: boolean;
 };
 
 export type CreateAppPayload = {
@@ -1481,6 +1484,14 @@ export class ApiClient {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ gitUrl }),
+    });
+  }
+
+  public async updateObserveIngestion(paused: boolean) {
+    return this.request<void>(`${this.appScope()}/observe-ingestion`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paused }),
     });
   }
 

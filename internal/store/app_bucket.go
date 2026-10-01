@@ -59,3 +59,7 @@ func (s *BucketAppStore) UpdateAppNameByID(ctx context.Context, id string, newNa
 func (s *BucketAppStore) UpdateAppGitURLByID(ctx context.Context, id string, gitURL string) error {
 	return ErrNotSupportedInStatelessMode
 }
+
+func (s *BucketAppStore) UpdateAppObserveIngestionPausedByID(ctx context.Context, id string, paused bool) error {
+	return ErrNotSupportedInStatelessMode
+}

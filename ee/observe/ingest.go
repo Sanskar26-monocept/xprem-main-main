@@ -27,6 +27,8 @@ const (
 	resultBadRequest  = "bad_request"
 	resultTooLarge    = "too_large"
 	resultUnavailable = "unavailable"
+	// Accepted and dropped: the app's ingestion is paused in its settings.
+	resultPaused = "paused"
 )
 
 // maxBatchBodyBytes caps the size of one ingestion body; oversized bodies get

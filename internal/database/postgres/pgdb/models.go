@@ -32,18 +32,19 @@ type ApiKeyBranchRule struct {
 }
 
 type App struct {
-	ID                 pgtype.UUID        `json:"id"`
-	Name               string             `json:"name"`
-	KeysMode           *string            `json:"keys_mode"`
-	SealedPublicKey    *string            `json:"sealed_public_key"`
-	SealedPrivateKey   *string            `json:"sealed_private_key"`
-	PathPublicKey      *string            `json:"path_public_key"`
-	PathPrivateKey     *string            `json:"path_private_key"`
-	AwsSecretIDPublic  *string            `json:"aws_secret_id_public"`
-	AwsSecretIDPrivate *string            `json:"aws_secret_id_private"`
-	CreatedAt          pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
-	GitUrl             *string            `json:"git_url"`
+	ID                     pgtype.UUID        `json:"id"`
+	Name                   string             `json:"name"`
+	KeysMode               *string            `json:"keys_mode"`
+	SealedPublicKey        *string            `json:"sealed_public_key"`
+	SealedPrivateKey       *string            `json:"sealed_private_key"`
+	PathPublicKey          *string            `json:"path_public_key"`
+	PathPrivateKey         *string            `json:"path_private_key"`
+	AwsSecretIDPublic      *string            `json:"aws_secret_id_public"`
+	AwsSecretIDPrivate     *string            `json:"aws_secret_id_private"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	GitUrl                 *string            `json:"git_url"`
+	ObserveIngestionPaused bool               `json:"observe_ingestion_paused"`
 }
 
 type AuditExportState struct {

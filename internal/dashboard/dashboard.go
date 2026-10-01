@@ -17,6 +17,12 @@ func ComputeGetAppCacheKey(appId string) string {
 	return fmt.Sprintf("dashboard:%s:app:%s:request:getApp", version.Version, appId)
 }
 
+// ObserveAppCacheKey is where the expo-observe ingest edge memoizes whether an
+// app exists and whether its ingestion is paused. Changing either deletes it.
+func ObserveAppCacheKey(appId string) string {
+	return "observe:app_exists:" + appId
+}
+
 func ComputeGetAppsCacheKey() string {
 	return fmt.Sprintf("dashboard:%s:request:getApps", version.Version)
 }

@@ -246,6 +246,42 @@ func (h *AppHandler) UpdateAppGitURLHandler(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// UpdateObserveIngestionHandler pauses or resumes expo-observe ingestion for
+// the app. It takes effect on the next batch: the ingest edge's memo of the
+// app is dropped along with the cached app details.
+func (h *AppHandler) UpdateObserveIngestionHandler(w http.ResponseWriter, r *http.Request) {
+	app := services.AppFromContext(r.Context())
+	if app == nil {
+		handlers.RenderError(w, http.StatusInternalServerError, "app not resolved for this route")
+		return
+	}
+
+	var requestBody struct {
+		Paused *bool `json:"paused"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
+		handlers.RenderError(w, http.StatusBadRequest, "Invalid request body: "+err.Error())
+		return
+	}
+	if requestBody.Paused == nil {
+		handlers.RenderError(w, http.StatusBadRequest, "paused is required")
+		return
+	}
+	if err := h.appService.SetObserveIngestionPaused(r.Context(), *app, *requestBody.Paused); err != nil {
+		if errors.Is(err, store.ErrNotSupportedInStatelessMode) {
+			handlers.RenderError(w, http.StatusBadRequest, "Observe ingestion can only be switched on a control-plane server.")
+			return
+		}
+		handlers.RenderError(w, http.StatusInternalServerError, "An internal error occurred while updating Observe ingestion.")
+		return
+	}
+
+	c := cache2.GetCache()
+	c.Delete(dashboard.ComputeGetAppCacheKey(app.Id))
+	c.Delete(dashboard.ObserveAppCacheKey(app.Id))
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *AppHandler) DownloadAppCertificateHandler(w http.ResponseWriter, r *http.Request) {
 	app := services.AppFromContext(r.Context())
 	if app == nil {

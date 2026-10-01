@@ -439,7 +439,7 @@ func (h *ServerConfigHandler) buildSections(dbMode bool) []ConfigSection {
 	prometheus := enabled("PROMETHEUS_ENABLED")
 	monitoringItems := []ConfigItem{
 		toggleItem("PROMETHEUS_ENABLED", "Prometheus metrics", prometheus, ""),
-		urlItem("Liveness", base+"/health", "Returns 200 while the process is up."),
+		urlItem("Liveness", base+"/hc", "Returns 200 while the process is up."),
 		urlItem("Readiness", base+"/ready", ""),
 	}
 	if prometheus {

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"xprem/config"
 	"xprem/internal/cache"
+	"xprem/internal/dashboard"
 	"xprem/internal/services"
 	"xprem/internal/store"
 
@@ -30,6 +31,7 @@ func resetObserveCache(t *testing.T) {
 type countingAppRepo struct {
 	calls   int64
 	unknown bool
+	paused  bool
 }
 
 func (r *countingAppRepo) GetAppByID(_ context.Context, _ string) (config.AppConfig, error) {
@@ -37,7 +39,7 @@ func (r *countingAppRepo) GetAppByID(_ context.Context, _ string) (config.AppCon
 	if r.unknown {
 		return config.AppConfig{}, fmt.Errorf("app not found")
 	}
-	return config.AppConfig{}, nil
+	return config.AppConfig{ObserveIngestionPaused: r.paused}, nil
 }
 func (r *countingAppRepo) InsertApp(context.Context, store.InsertAppParameters) (string, error) {
 	return "", nil
@@ -46,6 +48,9 @@ func (r *countingAppRepo) DeleteAppByID(context.Context, string) error          
 func (r *countingAppRepo) GetApps(context.Context) ([]config.AppDescriptor, error) { return nil, nil }
 func (r *countingAppRepo) UpdateAppNameByID(context.Context, string, string) error { return nil }
 func (r *countingAppRepo) UpdateAppGitURLByID(context.Context, string, string) error {
+	return nil
+}
+func (r *countingAppRepo) UpdateAppObserveIngestionPausedByID(context.Context, string, bool) error {
 	return nil
 }
 
@@ -98,4 +103,33 @@ func TestCachedAppResolverRejectsMalformedID(t *testing.T) {
 	rec := post(h, "/observe/%00bad/proj/v1/logs", "203.0.113.22:1")
 	require.Equal(t, http.StatusNotFound, rec.Code)
 	require.Equal(t, int64(0), atomic.LoadInt64(&repo.calls))
+}
+
+// A paused app's batches are acknowledged like stored ones, so the SDK drops
+// them, but never reach the ingest handler; resuming applies on the next batch
+// once the memo is cleared, as the settings route does.
+func TestCachedAppResolverDropsPausedAppBatches(t *testing.T) {
+	resetObserveCache(t)
+	repo := &countingAppRepo{paused: true}
+	var handled int64
+	router := mux.NewRouter()
+	sub := router.PathPrefix("/observe/{APP_ID}").Subrouter()
+	sub.Use(CachedAppResolverMiddleware(repo))
+	sub.HandleFunc("/{PROJECT_ID}/v1/logs", func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt64(&handled, 1)
+		w.WriteHeader(http.StatusNoContent)
+	}).Methods(http.MethodPost)
+
+	for i := 0; i < 3; i++ {
+		rec := post(router, "/observe/paused-app/proj/v1/logs", "203.0.113.23:1")
+		require.Equal(t, http.StatusNoContent, rec.Code)
+	}
+	require.Equal(t, int64(0), atomic.LoadInt64(&handled), "a paused app's batch reached the handler")
+	require.Equal(t, int64(1), atomic.LoadInt64(&repo.calls), "the paused state was not memoized")
+
+	repo.paused = false
+	cache.GetCache().Delete(dashboard.ObserveAppCacheKey("paused-app"))
+	rec := post(router, "/observe/paused-app/proj/v1/logs", "203.0.113.23:1")
+	require.Equal(t, http.StatusNoContent, rec.Code)
+	require.Equal(t, int64(1), atomic.LoadInt64(&handled), "resuming did not take effect")
 }

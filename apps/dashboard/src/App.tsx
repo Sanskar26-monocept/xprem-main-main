@@ -114,7 +114,7 @@ export const App = () => {
                     <SelectedAppProvider>
                       <Routes>
                         <Route path="/" element={withLayout(withApp(<DashboardHome />))} />
-                        <Route path="/settings" element={withLayout(<Settings />)} />
+                        <Route path="/settings" element={withLayout(withApp(<Settings />))} />
                         <Route path="/channels" element={withLayout(withApp(<Channels />))} />
                         <Route
                           path="/channels/:channelName"

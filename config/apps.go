@@ -71,12 +71,15 @@ type KeysConfig struct {
 // dashboard, it does not participate in request routing, which always goes
 // by Id.
 type AppConfig struct {
-	Id          string        `json:"id"`
-	Name        string        `json:"name,omitempty"`
-	GitURL      string        `json:"gitUrl,omitempty"`
-	AccessToken string        `json:"accessToken,omitempty"`
-	Keys        KeysConfig    `json:"keys"`
-	CreatedAt   time.Duration `json:"createTime,omitempty"`
+	Id     string `json:"id"`
+	Name   string `json:"name,omitempty"`
+	GitURL string `json:"gitUrl,omitempty"`
+	// ObserveIngestionPaused drops this app's expo-observe batches. The zero
+	// value keeps ingesting, so stateless apps are unaffected.
+	ObserveIngestionPaused bool          `json:"observeIngestionPaused"`
+	AccessToken            string        `json:"accessToken,omitempty"`
+	Keys                   KeysConfig    `json:"keys"`
+	CreatedAt              time.Duration `json:"createTime,omitempty"`
 }
 
 // AppDescriptor is the public-safe view of an AppConfig (no token, no keys)

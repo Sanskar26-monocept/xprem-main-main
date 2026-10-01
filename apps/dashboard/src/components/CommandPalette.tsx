@@ -83,10 +83,10 @@ export const CommandPalette = ({
         ...(CONTROL_PLANE_ENABLED
           ? [{ label: 'API tokens', path: '/tokens', icon: KeyRound }]
           : []),
+        { label: 'App settings', path: '/settings', icon: Settings },
       ]
     : [];
   const serverNavigation: NavigationItem[] = [
-    { label: 'Settings', path: '/settings', icon: Settings },
     ...(CONTROL_PLANE_ENABLED ? [{ label: 'License', path: '/license', icon: BadgeCheck }] : []),
     { label: 'My account', path: '/account', icon: CircleUser },
     ...(CONTROL_PLANE_ENABLED && isAdmin

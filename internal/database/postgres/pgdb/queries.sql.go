@@ -1024,7 +1024,7 @@ func (q *Queries) GetApiKeysMetadataByAppID(ctx context.Context, appID pgtype.UU
 }
 
 const getAppByID = `-- name: GetAppByID :one
-SELECT id, name, keys_mode, sealed_public_key, sealed_private_key, path_public_key, path_private_key, aws_secret_id_public, aws_secret_id_private, created_at, updated_at, git_url FROM apps
+SELECT id, name, keys_mode, sealed_public_key, sealed_private_key, path_public_key, path_private_key, aws_secret_id_public, aws_secret_id_private, created_at, updated_at, git_url, observe_ingestion_paused FROM apps
 WHERE id = $1 LIMIT 1
 `
 
@@ -1044,6 +1044,7 @@ func (q *Queries) GetAppByID(ctx context.Context, id pgtype.UUID) (App, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.GitUrl,
+		&i.ObserveIngestionPaused,
 	)
 	return i, err
 }
@@ -6477,6 +6478,21 @@ type UpdateAppNameByIDParams struct {
 
 func (q *Queries) UpdateAppNameByID(ctx context.Context, arg UpdateAppNameByIDParams) (pgconn.CommandTag, error) {
 	return q.db.Exec(ctx, updateAppNameByID, arg.ID, arg.Name)
+}
+
+const updateAppObserveIngestionPausedByID = `-- name: UpdateAppObserveIngestionPausedByID :execresult
+UPDATE apps
+SET observe_ingestion_paused = $1, updated_at = CURRENT_TIMESTAMP
+WHERE id = $2
+`
+
+type UpdateAppObserveIngestionPausedByIDParams struct {
+	Paused bool        `json:"paused"`
+	ID     pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) UpdateAppObserveIngestionPausedByID(ctx context.Context, arg UpdateAppObserveIngestionPausedByIDParams) (pgconn.CommandTag, error) {
+	return q.db.Exec(ctx, updateAppObserveIngestionPausedByID, arg.Paused, arg.ID)
 }
 
 const updateChannelBranchMapping = `-- name: UpdateChannelBranchMapping :execresult

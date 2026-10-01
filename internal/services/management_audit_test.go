@@ -40,6 +40,12 @@ func (f *fakeMgmtAppRepo) UpdateAppGitURLByID(_ context.Context, id string, gitU
 	f.apps[id] = app
 	return nil
 }
+func (f *fakeMgmtAppRepo) UpdateAppObserveIngestionPausedByID(_ context.Context, id string, paused bool) error {
+	app := f.apps[id]
+	app.ObserveIngestionPaused = paused
+	f.apps[id] = app
+	return nil
+}
 func (f *fakeMgmtAppRepo) GetAppByID(_ context.Context, id string) (config.AppConfig, error) {
 	app, ok := f.apps[id]
 	if !ok {
