@@ -6,7 +6,23 @@ export function dashboardBasename(): string {
 // vite.config.ts) also serves it at the root, /login next to /dashboard, so
 // the address people type is the short one.
 export function loginPath(): string {
-  return `${dashboardBasename().replace(/\/dashboard\/?$/, '')}/login`;
+  return `${rootPrefix()}/login`;
+}
+
+// The server's public mount without /dashboard: "" on a server at the root.
+function rootPrefix(): string {
+  return dashboardBasename().replace(/\/dashboard\/?$/, '');
+}
+
+// The product's landing page, at the root of the server (see vite.config.ts
+// for the dev server's copy of it).
+export function landingPath(): string {
+  return `${rootPrefix()}/`;
+}
+
+export function isLandingPage(): boolean {
+  const path = window.location.pathname;
+  return path === landingPath() || (rootPrefix() !== '' && path === rootPrefix());
 }
 
 // True when this page was loaded from the root sign-in page rather than from

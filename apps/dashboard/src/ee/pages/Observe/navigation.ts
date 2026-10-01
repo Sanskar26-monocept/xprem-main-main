@@ -82,6 +82,16 @@ export const observeNavigation: Array<{
   },
 ];
 
+// Overview is the project's home page, so it sits at the top level
+// (/overview) rather than under /observe like the other telemetry pages.
+export const observePath = (page: ObservePage) =>
+  page === 'overview' ? '/overview' : `/observe/${page}`;
+
+// Whether a pathname is one of the Observe pages, whose filters travel in the
+// query string from one page to the next.
+export const isObservePathname = (pathname: string) =>
+  pathname === '/overview' || pathname === '/observe' || pathname.startsWith('/observe/');
+
 export const isObservePage = (value: string | undefined): value is ObservePage =>
   observeNavigation.some(page => page.value === value);
 

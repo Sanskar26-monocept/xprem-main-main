@@ -48,7 +48,7 @@ const DashboardHome = () => {
   const { CONTROL_PLANE_ENABLED } = useSettings();
   // The project Overview is the home page, as on EAS. A stateless server has
   // no Observe pages, so it keeps landing on its branches.
-  return <Navigate to={CONTROL_PLANE_ENABLED ? '/observe/overview' : '/branches'} replace />;
+  return <Navigate to={CONTROL_PLANE_ENABLED ? '/overview' : '/branches'} replace />;
 };
 
 // The update feed is control-plane only (a stateless server has no update
@@ -67,20 +67,24 @@ const RequiresControlPlane = ({ children }: { children: ReactNode }) => {
 // The only code-split route: it carries the world map and its basemap, which
 // nothing else needs. The boundary is what makes that safe, since a deploy
 // under an open tab makes the chunk 404 on the next click.
-const observeRoute = withLayout(
-  withApp(
-    <RequiresControlPlane>
-      <RouteErrorBoundary>
-        <Suspense
-          fallback={
-            <div className="h-[70vh] animate-pulse rounded-xl border bg-primary/10 motion-reduce:animate-none" />
-          }>
-          <Observe />
-        </Suspense>
-      </RouteErrorBoundary>
-    </RequiresControlPlane>
-  )
-);
+const makeObserveRoute = (page?: 'overview') =>
+  withLayout(
+    withApp(
+      <RequiresControlPlane>
+        <RouteErrorBoundary>
+          <Suspense
+            fallback={
+              <div className="h-[70vh] animate-pulse rounded-xl border bg-primary/10 motion-reduce:animate-none" />
+            }>
+            <Observe page={page} />
+          </Suspense>
+        </RouteErrorBoundary>
+      </RequiresControlPlane>
+    )
+  );
+const observeRoute = makeObserveRoute();
+// The project's home page, at the top level rather than under /observe.
+const overviewRoute = makeObserveRoute('overview');
 
 export const App = () => {
   const isLoggedIn = isAuthenticated();
@@ -170,6 +174,7 @@ export const App = () => {
                             )
                           )}
                         />
+                        <Route path="/overview" element={overviewRoute} />
                         <Route path="/observe" element={observeRoute} />
                         <Route path="/observe/:page" element={observeRoute} />
                         <Route path="/app-info" element={withLayout(withApp(<AppInfo />))} />

@@ -21,7 +21,7 @@ import { api } from '@/lib/api';
 import { useSelectedApp } from '@/lib/SelectedAppContext';
 import { useSettings } from '@/lib/SettingsContext';
 import { useCurrentUser } from '@/lib/CurrentUserContext';
-import { observeNavigation } from '@/ee/pages/Observe/navigation';
+import { observeNavigation, observePath } from '@/ee/pages/Observe/navigation';
 import {
   CommandDialog,
   CommandEmpty,
@@ -71,7 +71,7 @@ export const CommandPalette = ({
         ...(CONTROL_PLANE_ENABLED
           ? observeNavigation.map(page => ({
               label: `Observe · ${page.label}`,
-              path: `/observe/${page.value}`,
+              path: observePath(page.value),
               icon: page.icon,
             }))
           : []),

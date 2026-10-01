@@ -35,7 +35,7 @@ import { CreateAppModal } from '@/components/app-creation';
 import { useSettings } from '@/lib/SettingsContext';
 import { useCurrentUser } from '@/lib/CurrentUserContext';
 import { EnterpriseBadge } from '@/ee/components/EnterpriseBadge';
-import { observeNavigation } from '@/ee/pages/Observe/navigation';
+import { isObservePathname, observeNavigation, observePath } from '@/ee/pages/Observe/navigation';
 import { ThemePreference, useTheme } from '@/lib/theme';
 
 const NavLink = ({
@@ -103,13 +103,13 @@ const PendingUsersBadge = ({ count }: { count: number }) => (
 // devices on that same slice.
 const ProjectNav = ({ onNavigate }: { onNavigate?: () => void }) => {
   const { pathname, search } = useLocation();
-  const carried = pathname === '/observe' || pathname.startsWith('/observe/') ? search : '';
+  const carried = isObservePathname(pathname) ? search : '';
   return (
     <>
       {observeNavigation.map(page => (
         <NavLink
           key={page.value}
-          to={`/observe/${page.value}`}
+          to={observePath(page.value)}
           search={carried}
           title={page.question}
           icon={page.icon}

@@ -1,0 +1,95 @@
+/* The landing page's motion. Small on purpose: content rises in as it scrolls
+   into view, the hero glow drifts, and the dashboard mock plays its rollout
+   once. Everything stops for people who ask their system for less motion. */
+
+@keyframes landing-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes landing-drift {
+  0%,
+  100% {
+    transform: translate3d(-6%, -4%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(6%, 4%, 0) scale(1.12);
+  }
+}
+
+@keyframes landing-fill {
+  from {
+    width: 0;
+  }
+}
+
+@keyframes landing-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes landing-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.landing-reveal {
+  opacity: 0;
+}
+
+.landing-reveal.is-visible {
+  animation: landing-rise 700ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: var(--landing-delay, 0ms);
+}
+
+.landing-rise {
+  animation: landing-rise 800ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: var(--landing-delay, 0ms);
+}
+
+.landing-glow {
+  animation: landing-drift 18s ease-in-out infinite;
+}
+
+.landing-fill {
+  animation: landing-fill 1600ms cubic-bezier(0.65, 0, 0.35, 1) both;
+  animation-delay: var(--landing-delay, 600ms);
+}
+
+.landing-draw {
+  stroke-dasharray: 1;
+  animation: landing-draw 2200ms cubic-bezier(0.65, 0, 0.35, 1) both;
+  animation-delay: 700ms;
+}
+
+.landing-pulse {
+  animation: landing-pulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-reveal,
+  .landing-reveal.is-visible,
+  .landing-rise,
+  .landing-glow,
+  .landing-fill,
+  .landing-draw,
+  .landing-pulse {
+    animation: none;
+    opacity: 1;
+  }
+}

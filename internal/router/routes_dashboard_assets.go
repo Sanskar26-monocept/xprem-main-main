@@ -40,7 +40,15 @@ func registerDashboardAssets(r *mux.Router) {
 	if !dashutils.IsDashboardEnabled() {
 		return
 	}
-	if config.GetEnv("DASHBOARD_ROOT_REDIRECT") == "true" {
+	index := filepath.Join(dashboardPath, "index.html")
+	if config.GetEnv("DASHBOARD_LANDING_PAGE") != "false" {
+		// The product's landing page, part of the dashboard build. It wins over
+		// DASHBOARD_ROOT_REDIRECT: setting DASHBOARD_LANDING_PAGE=false brings the
+		// redirect back.
+		r.Path("/").Methods(http.MethodGet, http.MethodHead).HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			serveIndexWithBaseHref(w, r, index)
+		})
+	} else if config.GetEnv("DASHBOARD_ROOT_REDIRECT") == "true" {
 		// 302 and not 301: a permanent redirect on "/" would be cached by browsers
 		// even after the dashboard is disabled or the root gains a real purpose.
 		r.Path("/").Methods(http.MethodGet).HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +60,7 @@ func registerDashboardAssets(r *mux.Router) {
 	// still names /dashboard/, so the build's relative assets resolve, and
 	// signing in is a full navigation into /dashboard.
 	r.Path("/login").Methods(http.MethodGet, http.MethodHead).HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		serveIndexWithBaseHref(w, r, filepath.Join(dashboardPath, "index.html"))
+		serveIndexWithBaseHref(w, r, index)
 	})
 	r.PathPrefix("/dashboard").Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/dashboard/env.js" {

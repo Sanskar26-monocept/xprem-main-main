@@ -9,7 +9,7 @@ import { AdminOnlyNote } from '@/components/ui/admin-only-note';
 import { useAppPermission } from '@/ee/lib/PermissionsContext';
 import { FilterBar } from './FilterBar';
 import { useObserveFilters } from './filters';
-import { isObservePage, observePage } from './navigation';
+import { isObservePage, observePage, observePath, type ObservePage } from './navigation';
 import { ProjectHeader, type ProjectTab } from '@/pages/ProjectOverview/ProjectHeader';
 
 const DevelopDeploy = lazy(() =>
@@ -39,8 +39,11 @@ const IdentityAttributes = lazy(() =>
   import('./IdentityAttributes').then(module => ({ default: module.IdentityAttributes }))
 );
 
-export const Observe = () => {
-  const { page: requested } = useParams<{ page: string }>();
+// `page` is set by a route that names its page itself (/overview); the
+// others read it from /observe/:page.
+export const Observe = ({ page: fixedPage }: { page?: ObservePage }) => {
+  const { page: fromPath } = useParams<{ page: string }>();
+  const requested = fixedPage ?? fromPath;
   const { search } = useLocation();
   const page = observePage(requested);
   const filters = useObserveFilters(page.scopes);
@@ -68,11 +71,15 @@ export const Observe = () => {
   // One canonical URL per page, so the sidebar can highlight on an exact
   // match and a pasted link always points at a page that exists. The query
   // string carries the filters and must survive both redirects.
-  if (requested === undefined) return <Navigate to={`/observe/overview${search}`} replace />;
+  if (requested === undefined || (!fixedPage && requested === 'overview')) {
+    return <Navigate to={`${observePath('overview')}${search}`} replace />;
+  }
   // The log tail is part of the event table now, and links to it are already
   // out there.
   if (requested === 'logs') return <Navigate to={`/observe/events${search}`} replace />;
-  if (!isObservePage(requested)) return <Navigate to={`/observe/overview${search}`} replace />;
+  if (!isObservePage(requested)) {
+    return <Navigate to={`${observePath('overview')}${search}`} replace />;
+  }
 
   if (page.value === 'overview') {
     return (
