@@ -62,6 +62,7 @@ type AppContainer struct {
 	OAuthHandler                *oauth.OAuthHandler
 	OAuthService                *oauth.OAuthService
 	SettingsHandler             *dashhandlers.SettingsHandler
+	ServerConfigHandler         *dashhandlers.ServerConfigHandler
 	SSOHandler                  *sso.SSOHandler
 	UpdateHandler               *dashhandlers.UpdateHandler
 	BundlePatchHandler          *dashhandlers.BundlePatchHandler
@@ -121,6 +122,8 @@ func InitDependencies(ctx context.Context) (*AppContainer, func()) {
 	var stateHistory *observe.StateHistory
 	var explorer *observe.Explorer
 	var checkInRecorder *observe.CheckInRecorder
+	// The Settings page's health checks; nil for a service this server does not use.
+	var healthProbes dashhandlers.HealthProbes
 
 	telemetryEnabled := !config.IsServerTelemetryDisabled() && !config.IsTestMode()
 	var instanceId string
@@ -154,6 +157,9 @@ func InitDependencies(ctx context.Context) (*AppContainer, func()) {
 			log.Fatalf("Database initialization failed: %v", err)
 		}
 		cleanup = func() { dbEngine.Close() }
+		if pinger, ok := dbEngine.DB.(interface{ Ping(context.Context) error }); ok {
+			healthProbes.Database = pinger.Ping
+		}
 		migrations.SetEngine(dbEngine)
 		postgres.RunDBMigrations(dbUrl)
 
@@ -204,6 +210,7 @@ func InitDependencies(ctx context.Context) (*AppContainer, func()) {
 					log.Fatalf("🚨 [CLICKHOUSE] %v", err)
 				}
 				addCleanup(chEngine.Close)
+				healthProbes.TelemetryStore = chEngine.Conn.Ping
 				clickhouse.RunDBMigrations(chUrl, dbUrl)
 				telemetrySink = observe.NewClickHouseTelemetrySink(chEngine)
 				branchResolver = observe.NewBranchResolver(cache.GetCache(), pgUpdateStore.GetUpdateOriginByUUID)
@@ -380,6 +387,7 @@ func InitDependencies(ctx context.Context) (*AppContainer, func()) {
 		RollbackHandler:             handlers.NewRollbackHandler(deploymentService),
 		RolloutHandler:              dashhandlers.NewRolloutHandler(rolloutService, updateService),
 		SettingsHandler:             dashhandlers.NewSettingsHandler(appService, ssoService.Enabled, visibleApps),
+		ServerConfigHandler:         dashhandlers.NewServerConfigHandler(ssoService.Enabled, healthProbes),
 		SSOHandler:                  sso.NewSSOHandler(ssoService, rateLimiter),
 		UpdateHandler:               dashhandlers.NewUpdateHandler(updateService, deploymentService),
 		BundlePatchHandler:          dashhandlers.NewBundlePatchHandler(bsDiffService),

@@ -917,6 +917,56 @@ export type ServerSettings = {
   APPS: { id: string; name?: string }[];
 };
 
+// The admin Settings page (/api/settings/server): the effective
+// configuration, grouped into sections, plus what to fix. Secrets come back
+// only as "Configured" or "Not set".
+export type ServerConfigItem = {
+  label: string;
+  value: string;
+  // The environment variable that sets it; absent for a derived value.
+  env?: string;
+  kind: 'text' | 'secret' | 'toggle' | 'url';
+  isDefault: boolean;
+  hint?: string;
+  // A dashboard path where the setting is managed instead.
+  link?: string;
+};
+
+export type ServerConfigSection = {
+  id: string;
+  title: string;
+  description: string;
+  groups: { title: string; items: ServerConfigItem[] }[];
+};
+
+export type ServerRecommendation = {
+  id: string;
+  severity: 'warning' | 'info';
+  title: string;
+  detail: string;
+  env?: string[];
+  section: string;
+};
+
+export type ServerConfig = {
+  version: string;
+  mode: 'control-plane' | 'stateless';
+  baseUrl: string;
+  generatedAt: string;
+  sections: ServerConfigSection[];
+  recommendations: ServerRecommendation[];
+};
+
+export type ServerHealthCheck = {
+  id: string;
+  label: string;
+  status: 'ok' | 'failing' | 'not_configured';
+  detail: string;
+  latencyMs: number;
+};
+
+export type ServerHealth = { checkedAt: string; checks: ServerHealthCheck[] };
+
 // All per-app routes (branches, channels, runtime versions, updates,
 // updateChannelBranchMapping) are scoped under /api/apps/{appId} on the
 // server. The dashboard keeps the currently-selected app id on the ApiClient
@@ -1943,6 +1993,14 @@ export class ApiClient {
     return this.request<ServerSettings>(`/api/settings`, {
       method: 'GET',
     });
+  }
+
+  public async getServerConfig() {
+    return this.request<ServerConfig>(`/api/settings/server`, { method: 'GET' });
+  }
+
+  public async getServerHealth() {
+    return this.request<ServerHealth>(`/api/settings/health`, { method: 'GET' });
   }
 }
 

@@ -19,6 +19,10 @@ func registerAccountRoutes(
 	accountSubrouter.Use(middleware.NewDashboardOnlyMiddleware())
 
 	accountSubrouter.HandleFunc("/settings", container.SettingsHandler.GetSettingsHandler).Methods(http.MethodGet)
+	// The admin Settings page: full configuration, recommendations and live
+	// dependency checks. Admin only: it names buckets, hosts and key sources.
+	accountSubrouter.Handle("/settings/server", adminOnly(http.HandlerFunc(container.ServerConfigHandler.GetServerConfigHandler))).Methods(http.MethodGet)
+	accountSubrouter.Handle("/settings/health", adminOnly(http.HandlerFunc(container.ServerConfigHandler.GetHealthHandler))).Methods(http.MethodGet)
 
 	accountSubrouter.HandleFunc("/me", container.UsersHandler.GetMeHandler).Methods(http.MethodGet)
 	accountSubrouter.HandleFunc("/me/password", container.UsersHandler.ChangeMyPasswordHandler).Methods(http.MethodPut)
