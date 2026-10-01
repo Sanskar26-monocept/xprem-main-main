@@ -32,11 +32,15 @@ const lastSeen = new Intl.DateTimeFormat(undefined, {
   minute: '2-digit',
 });
 
+// Block, not inline: truncate only clips a block box, so an inline span lets a
+// long value run into the next column.
 const ReportedValue = ({ value, muted }: { value?: string; muted?: string }) =>
   value ? (
-    <span className="truncate">{value}</span>
+    <span className="block truncate" title={value}>
+      {value}
+    </span>
   ) : (
-    <span className="truncate text-muted-foreground/70">{muted ?? 'Not reported'}</span>
+    <span className="block truncate text-muted-foreground/70">{muted ?? 'Not reported'}</span>
   );
 
 // Metadata values are whatever $set sent for a declared key: a string, a number
@@ -160,7 +164,7 @@ const DeviceRow = ({
         </span>
         <span className="min-w-0">
           {model ? (
-            <span className="truncate" title={device.deviceModel}>
+            <span className="block truncate" title={device.deviceModel}>
               {model.label}
             </span>
           ) : (
