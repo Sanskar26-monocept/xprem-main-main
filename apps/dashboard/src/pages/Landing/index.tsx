@@ -200,7 +200,7 @@ export const Landing = () => {
   const PrimaryIcon = signedIn ? LayoutDashboard : LogIn;
 
   useEffect(() => {
-    document.title = 'ReleaseX · Self-hosted OTA updates for Expo apps';
+    document.title = 'ReleaseX · Self-hosted open source OTA updates for React Native apps';
     // Smooth section jumps, unless the reader asked for less motion.
     const root = document.documentElement;
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -252,7 +252,7 @@ export const Landing = () => {
                 className="landing-rise inline-flex items-center gap-2 rounded-full border bg-card/70 px-3 py-1 text-xs text-muted-foreground backdrop-blur"
                 style={{ '--landing-delay': '0ms' } as CSSProperties}>
                 <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                Self-hosted OTA updates for Expo apps
+                Self-hosted open source OTA updates for React Native apps
               </p>
               <h1
                 className="landing-rise mt-6 font-display text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl"
@@ -379,7 +379,7 @@ export const Landing = () => {
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-sm text-muted-foreground sm:flex-row sm:px-6">
           <div className="flex items-center gap-3">
             <Wordmark className="h-7 w-28" />
-            <span className="hidden sm:inline">Self-hosted OTA updates for Expo apps</span>
+            <span className="hidden sm:inline">Self-hosted open source OTA updates for React Native apps</span>
           </div>
           <p>© {new Date().getFullYear()} ReleaseX</p>
         </div>

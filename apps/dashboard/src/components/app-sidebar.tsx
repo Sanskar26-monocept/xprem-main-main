@@ -4,7 +4,6 @@ import {
   BadgeCheck,
   Box,
   ChevronDown,
-  CircleUser,
   CloudDownload,
   Cpu,
   Fingerprint,
@@ -13,15 +12,11 @@ import {
   Info,
   KeyRound,
   Layers,
-  LogOut,
-  Monitor,
-  Moon,
   Plus,
   Search,
   Settings,
   ShieldCheck,
   Smartphone,
-  Sun,
   Users,
 } from 'lucide-react';
 import clsx from 'clsx';
@@ -36,7 +31,7 @@ import { useSettings } from '@/lib/SettingsContext';
 import { useCurrentUser } from '@/lib/CurrentUserContext';
 import { EnterpriseBadge } from '@/ee/components/EnterpriseBadge';
 import { isObservePathname, observeNavigation, observePath } from '@/ee/pages/Observe/navigation';
-import { ThemePreference, useTheme } from '@/lib/theme';
+import { ProfileMenu } from '@/components/ProfileMenu';
 
 const NavLink = ({
   to,
@@ -199,50 +194,6 @@ const SectionLabel = ({ children }: { children: React.ReactNode }) => (
   <p className="px-3 pb-1.5 pt-5 text-xs font-medium text-muted-foreground">{children}</p>
 );
 
-const accessSecurityPaths = ['/users', '/roles', '/sso', '/audit-logs'];
-
-const themeOptions: Array<{
-  value: ThemePreference;
-  label: string;
-  icon: typeof Sun;
-}> = [
-  { value: 'light', label: 'Light', icon: Sun },
-  { value: 'system', label: 'Auto', icon: Monitor },
-  { value: 'dark', label: 'Dark', icon: Moon },
-];
-
-const ThemeSwitcher = () => {
-  const { preference, setPreference } = useTheme();
-  return (
-    <div
-      className="grid shrink-0 grid-cols-3 gap-0.5 rounded-md border bg-secondary/70 p-0.5"
-      aria-label="Color theme">
-      {themeOptions.map(option => {
-        const Icon = option.icon;
-        const active = preference === option.value;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={active}
-            aria-label={`${option.label} theme`}
-            title={option.value === 'system' ? 'Automatic theme' : `${option.label} theme`}
-            onClick={() => setPreference(option.value)}
-            className={clsx(
-              'flex h-7 w-7 items-center justify-center rounded text-xs font-medium transition-colors',
-              active
-                ? 'bg-card text-foreground shadow-card'
-                : 'text-muted-foreground hover:bg-accent hover:text-foreground'
-            )}>
-            <Icon className="h-3.5 w-3.5" />
-            <span className="sr-only">{option.label}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-};
-
 export function AppSidebar({
   mobile = false,
   onNavigate,
@@ -254,20 +205,8 @@ export function AppSidebar({
 } = {}) {
   const { CONTROL_PLANE_ENABLED, SERVER_VERSION } = useSettings();
   const { isAdmin } = useCurrentUser();
-  const { pathname } = useLocation();
   const { apps, selectedAppId, setSelectedAppId, refreshApps, isLoading } = useSelectedApp();
-  const accessSecurityNavigationId = useId();
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const isAccessSecurityActive = accessSecurityPaths.some(
-    path => pathname === path || pathname.startsWith(`${path}/`)
-  );
-  const [isAccessSecurityOpen, setIsAccessSecurityOpen] = useState(isAccessSecurityActive);
-
-  useEffect(() => {
-    if (isAccessSecurityActive) {
-      setIsAccessSecurityOpen(true);
-    }
-  }, [isAccessSecurityActive]);
 
   // Same query key as the Users page, so react-query serves both from one
   // request and approving an account refreshes the badge on its own.
@@ -401,89 +340,56 @@ export function AppSidebar({
                 License
               </NavLink>
             )}
-            <NavLink to="/account" icon={CircleUser} onNavigate={onNavigate}>
-              My account
-            </NavLink>
           </div>
 
           {/* Who signs in and how: accounts on one side, SSO on the other.
               Both are control-plane, admin-managed concerns. */}
           {CONTROL_PLANE_ENABLED && isAdmin && (
-            <div>
-              <button
-                type="button"
-                aria-expanded={isAccessSecurityOpen}
-                aria-controls={accessSecurityNavigationId}
-                onClick={() => setIsAccessSecurityOpen(open => !open)}
-                className={clsx(
-                  'flex w-full items-center px-3 pb-1.5 pt-5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                  isAccessSecurityActive
-                    ? 'text-foreground'
-                    : 'text-muted-foreground hover:text-foreground'
-                )}>
-                <span>Access &amp; Security</span>
-                <ChevronDown
-                  className={clsx(
-                    'ml-auto h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none',
-                    isAccessSecurityOpen && 'rotate-180'
-                  )}
-                />
-              </button>
-
-              {isAccessSecurityOpen && (
-                <div
-                  id={accessSecurityNavigationId}
-                  className="ml-2 space-y-0.5 border-l border-border/70 pl-2">
-                  <NavLink
-                    to="/users"
-                    icon={Users}
-                    onNavigate={onNavigate}
-                    badge={
-                      pendingUsersCount > 0 ? (
-                        <PendingUsersBadge count={pendingUsersCount} />
-                      ) : undefined
-                    }>
-                    Users
-                  </NavLink>
-                  <NavLink
-                    to="/roles"
-                    icon={ShieldCheck}
-                    badge={showEnterpriseNavBadges ? <EnterpriseNavBadge /> : undefined}
-                    onNavigate={onNavigate}>
-                    Roles
-                  </NavLink>
-                  <NavLink
-                    to="/sso"
-                    icon={Fingerprint}
-                    badge={showEnterpriseNavBadges ? <EnterpriseNavBadge /> : undefined}
-                    onNavigate={onNavigate}>
-                    SSO
-                  </NavLink>
-                  <NavLink
-                    to="/audit-logs"
-                    icon={ScrollText}
-                    badge={showEnterpriseNavBadges ? <EnterpriseNavBadge /> : undefined}
-                    onNavigate={onNavigate}>
-                    Audit log
-                  </NavLink>
-                </div>
-              )}
-            </div>
+            <>
+              <SectionLabel>Access &amp; Security</SectionLabel>
+              <div className="space-y-0.5">
+                <NavLink
+                  to="/users"
+                  icon={Users}
+                  onNavigate={onNavigate}
+                  badge={
+                    pendingUsersCount > 0 ? (
+                      <PendingUsersBadge count={pendingUsersCount} />
+                    ) : undefined
+                  }>
+                  Users
+                </NavLink>
+                <NavLink
+                  to="/roles"
+                  icon={ShieldCheck}
+                  badge={showEnterpriseNavBadges ? <EnterpriseNavBadge /> : undefined}
+                  onNavigate={onNavigate}>
+                  Roles
+                </NavLink>
+                <NavLink
+                  to="/sso"
+                  icon={Fingerprint}
+                  badge={showEnterpriseNavBadges ? <EnterpriseNavBadge /> : undefined}
+                  onNavigate={onNavigate}>
+                  SSO
+                </NavLink>
+                <NavLink
+                  to="/audit-logs"
+                  icon={ScrollText}
+                  badge={showEnterpriseNavBadges ? <EnterpriseNavBadge /> : undefined}
+                  onNavigate={onNavigate}>
+                  Audit log
+                </NavLink>
+              </div>
+            </>
           )}
         </nav>
 
         <div className="border-t border-border/80">
           <EnterpriseBadge />
 
-          <div className="flex items-center gap-2 p-3">
-            <Link
-              to="/logout"
-              onClick={onNavigate}
-              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md border border-transparent px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:border-border hover:bg-accent/70 hover:text-foreground">
-              <LogOut className="h-4 w-4" strokeWidth={1.75} />
-              <span>Log out</span>
-            </Link>
-            <ThemeSwitcher />
+          <div className="p-3">
+            <ProfileMenu onNavigate={onNavigate} />
           </div>
 
           <p className="px-3 pb-3 text-center font-mono text-[10px] text-muted-foreground/70">
