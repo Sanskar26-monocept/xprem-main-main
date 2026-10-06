@@ -6,7 +6,6 @@ import {
   CircleUser,
   Contrast,
   EllipsisVertical,
-  Globe,
   LogOut,
   Monitor,
   Moon,
@@ -15,7 +14,6 @@ import {
 import clsx from 'clsx';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useCurrentUser } from '@/lib/CurrentUserContext';
-import { landingPath } from '@/lib/basename';
 import { ThemePreference, useTheme } from '@/lib/theme';
 
 const themeOptions: Array<{ value: ThemePreference; label: string; icon: typeof Sun }> = [
@@ -137,11 +135,6 @@ export const ProfileMenu = ({ onNavigate }: { onNavigate?: () => void }) => {
           </div>
         )}
         <div className="space-y-0.5 pt-1.5">
-          {/* The landing page lives outside the dashboard's router. */}
-          <a href={landingPath()} className={itemClass} onClick={close}>
-            <Globe className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
-            <span>Homepage</span>
-          </a>
           <ThemeSubmenu />
           <Link to="/account" className={itemClass} onClick={close}>
             <CircleUser className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />

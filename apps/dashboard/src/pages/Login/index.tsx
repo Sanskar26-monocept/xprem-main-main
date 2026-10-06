@@ -1,4 +1,4 @@
-import { TriangleAlert } from 'lucide-react';
+import { ArrowLeft, TriangleAlert } from 'lucide-react';
 import wordmark from '@/assets/xprem-wordmark.svg';
 import wordmarkOnLight from '@/assets/xprem-wordmark-on-light.svg';
 import { Input } from '@/components/ui/input.tsx';
@@ -14,7 +14,7 @@ import { Navigate, useNavigate } from 'react-router';
 import { api, ApiProblemError } from '@/lib/api.ts';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { SsoLoginButton } from '@/ee/components/SsoLoginButton';
-import { dashboardBasename, isRootLogin, loginPath } from '@/lib/basename.ts';
+import { dashboardBasename, isRootLogin, landingPath, loginPath } from '@/lib/basename.ts';
 
 // A full navigation, for the two places the router cannot go: from the root
 // sign-in page into /dashboard, and from /dashboard/login out to the root.
@@ -156,6 +156,13 @@ export const Login = () => {
   return (
     <div className="flex min-h-screen w-full items-center justify-center bg-background px-4">
       <div className="w-full max-w-sm">
+        {/* The landing page is outside the dashboard's router: a page load. */}
+        <a
+          href={landingPath()}
+          className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
+          <ArrowLeft className="h-4 w-4" />
+          Back to homepage
+        </a>
         <div className="rounded-lg border bg-card p-8 shadow-elevated">
           <div className="mb-8 flex flex-col items-center text-center">
             <img
