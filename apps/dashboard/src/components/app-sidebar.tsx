@@ -203,7 +203,7 @@ export function AppSidebar({
   onNavigate?: () => void;
   onOpenCommandPalette?: () => void;
 } = {}) {
-  const { CONTROL_PLANE_ENABLED, SERVER_VERSION } = useSettings();
+  const { CONTROL_PLANE_ENABLED } = useSettings();
   const { isAdmin } = useCurrentUser();
   const { apps, selectedAppId, setSelectedAppId, refreshApps, isLoading } = useSelectedApp();
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -395,10 +395,6 @@ export function AppSidebar({
           <div className="p-3">
             <ProfileMenu onNavigate={onNavigate} />
           </div>
-
-          <p className="px-3 pb-3 text-center font-mono text-[10px] text-muted-foreground/70">
-            Server {SERVER_VERSION}
-          </p>
         </div>
       </aside>
 
