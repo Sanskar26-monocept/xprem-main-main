@@ -55,6 +55,10 @@ func (f *importFakeAppRepo) UpdateAppNameByID(_ context.Context, _ string, _ str
 func (f *importFakeAppRepo) UpdateAppGitURLByID(_ context.Context, _ string, _ string) error {
 	panic("unused")
 }
+func (f *importFakeAppRepo) UpdateAppIconByID(context.Context, string, string) error {
+	return nil
+}
+
 func (f *importFakeAppRepo) UpdateAppObserveIngestionPausedByID(_ context.Context, _ string, _ bool) error {
 	panic("unused")
 }

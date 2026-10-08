@@ -35,6 +35,8 @@ func registerAppRoutes(
 		NeedsPermission(rbac.PermAppRename, rbac.FallbackAdminOnly))
 	app.route(http.MethodPatch, "/git-url", container.AppHandler.UpdateAppGitURLHandler,
 		NeedsPermission(rbac.PermAppRename, rbac.FallbackAdminOnly))
+	app.route(http.MethodPatch, "/icon", container.AppHandler.UpdateAppIconHandler,
+		NeedsPermission(rbac.PermAppRename, rbac.FallbackAdminOnly))
 	// An app setting like its name and repository, so it shares their permission.
 	app.route(http.MethodPatch, "/observe-ingestion", container.AppHandler.UpdateObserveIngestionHandler,
 		NeedsPermission(rbac.PermAppRename, rbac.FallbackAdminOnly))

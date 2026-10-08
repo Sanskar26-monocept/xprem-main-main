@@ -76,6 +76,7 @@ func (s *PostgresAppStore) GetApps(ctx context.Context) ([]config.AppDescriptor,
 		apps[i] = config.AppDescriptor{
 			Id:   row.ID.String(),
 			Name: row.Name,
+			Icon: safeStr(row.Icon),
 		}
 	}
 	return apps, nil
@@ -125,6 +126,20 @@ func (s *PostgresAppStore) UpdateAppObserveIngestionPausedByID(ctx context.Conte
 	return nil
 }
 
+func (s *PostgresAppStore) UpdateAppIconByID(ctx context.Context, id string, icon string) error {
+	commandTag, err := s.engine.Queries.UpdateAppIconByID(ctx, pgdb.UpdateAppIconByIDParams{
+		Icon: icon,
+		ID:   ToPgUUID(id),
+	})
+	if err != nil {
+		return fmt.Errorf("failed to update app icon in database: %w", err)
+	}
+	if commandTag.RowsAffected() == 0 {
+		return &ErrResourceNotFound{Resource: "app", Identifier: id}
+	}
+	return nil
+}
+
 func safeStr(p *string) string {
 	if p == nil {
 		return ""
@@ -142,6 +157,7 @@ func (s *PostgresAppStore) GetAppByID(ctx context.Context, id string) (config.Ap
 		Id:     row.ID.String(),
 		Name:   row.Name,
 		GitURL: safeStr(row.GitUrl),
+		Icon:   safeStr(row.Icon),
 
 		ObserveIngestionPaused: row.ObserveIngestionPaused,
 		Keys: config.KeysConfig{

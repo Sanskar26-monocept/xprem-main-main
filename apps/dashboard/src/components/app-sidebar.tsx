@@ -23,6 +23,7 @@ import clsx from 'clsx';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { Combobox } from '@/components/Combobox';
+import { AppIcon } from '@/components/AppIcon';
 import wordmark from '@/assets/xprem-wordmark.svg';
 import wordmarkOnLight from '@/assets/xprem-wordmark-on-light.svg';
 import { useSelectedApp } from '@/lib/SelectedAppContext';
@@ -259,7 +260,11 @@ export function AppSidebar({
           <Combobox
             className="h-10 w-full rounded-lg"
             label="Select app"
-            options={apps.map(a => ({ value: a.id, label: a.name || a.id }))}
+            options={apps.map(a => ({
+              value: a.id,
+              label: a.name || a.id,
+              icon: <AppIcon icon={a.icon} name={a.name} id={a.id} />,
+            }))}
             value={selectedAppId ?? ''}
             onChange={v => {
               if (v) setSelectedAppId(v);

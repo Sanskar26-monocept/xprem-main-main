@@ -54,6 +54,8 @@ export type KeysConfig = {
 export type AppDescriptor = {
   id: string;
   name?: string;
+  // The app's dashboard icon as a data URL, absent when it has none.
+  icon?: string;
 };
 
 // One audit log entry, as served by GET /api/audit/events. Displays are
@@ -1484,6 +1486,15 @@ export class ApiClient {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ gitUrl }),
+    });
+  }
+
+  // An empty string removes the icon.
+  public async updateAppIcon(icon: string) {
+    return this.request<void>(`${this.appScope()}/icon`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ icon }),
     });
   }
 

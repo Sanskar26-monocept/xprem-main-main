@@ -548,6 +548,10 @@ func (fakeAppRepo) GetApps(_ context.Context) ([]config.AppDescriptor, error) { 
 func (fakeAppRepo) UpdateAppNameByID(_ context.Context, _, _ string) error { return nil }
 
 func (fakeAppRepo) UpdateAppGitURLByID(_ context.Context, _, _ string) error { return nil }
+func (fakeAppRepo) UpdateAppIconByID(context.Context, string, string) error {
+	return nil
+}
+
 func (fakeAppRepo) UpdateAppObserveIngestionPausedByID(_ context.Context, _ string, _ bool) error {
 	return nil
 }

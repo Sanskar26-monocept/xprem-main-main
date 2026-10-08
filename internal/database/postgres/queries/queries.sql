@@ -3,7 +3,7 @@ SELECT * FROM apps
 WHERE id = $1 LIMIT 1;
 
 -- name: GetApps :many
-SELECT id, name 
+SELECT id, name, icon
 FROM apps
 ORDER BY created_at ASC;
 
@@ -29,6 +29,11 @@ WHERE id = sqlc.arg('id');
 -- name: UpdateAppObserveIngestionPausedByID :execresult
 UPDATE apps
 SET observe_ingestion_paused = sqlc.arg('paused'), updated_at = CURRENT_TIMESTAMP
+WHERE id = sqlc.arg('id');
+
+-- name: UpdateAppIconByID :execresult
+UPDATE apps
+SET icon = NULLIF(sqlc.arg('icon')::text, ''), updated_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg('id');
 
 -- name: InsertChannel :one

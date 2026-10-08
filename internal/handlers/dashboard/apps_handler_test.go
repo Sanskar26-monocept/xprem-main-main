@@ -35,6 +35,10 @@ func (f *fakeAppRepo) UpdateAppNameByID(_ context.Context, _ string, _ string) e
 func (f *fakeAppRepo) UpdateAppGitURLByID(_ context.Context, _ string, _ string) error {
 	panic("unused")
 }
+func (f *fakeAppRepo) UpdateAppIconByID(context.Context, string, string) error {
+	return nil
+}
+
 func (f *fakeAppRepo) UpdateAppObserveIngestionPausedByID(_ context.Context, _ string, _ bool) error {
 	panic("unused")
 }
@@ -117,6 +121,10 @@ func (f *mutableAppRepo) UpdateAppGitURLByID(_ context.Context, _ string, gitURL
 	f.app.GitURL = gitURL
 	return nil
 }
+func (f *mutableAppRepo) UpdateAppIconByID(context.Context, string, string) error {
+	return nil
+}
+
 func (f *mutableAppRepo) UpdateAppObserveIngestionPausedByID(_ context.Context, _ string, paused bool) error {
 	f.app.ObserveIngestionPaused = paused
 	return nil

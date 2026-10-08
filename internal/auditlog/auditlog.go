@@ -71,6 +71,7 @@ const (
 	// App management.
 	ActionAppCreated       Action = "app.created"
 	ActionAppRenamed       Action = "app.renamed"
+	ActionAppIconUpdated   Action = "app.icon_updated"
 	ActionAppGitURLUpdated Action = "app.git_url_updated"
 	// The per-app switch for expo-observe ingestion.
 	ActionAppObserveIngestionUpdated Action = "app.observe_ingestion_updated"

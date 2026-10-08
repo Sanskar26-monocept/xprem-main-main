@@ -60,6 +60,10 @@ func (s *BucketAppStore) UpdateAppGitURLByID(ctx context.Context, id string, git
 	return ErrNotSupportedInStatelessMode
 }
 
+func (s *BucketAppStore) UpdateAppIconByID(ctx context.Context, id string, icon string) error {
+	return ErrNotSupportedInStatelessMode
+}
+
 func (s *BucketAppStore) UpdateAppObserveIngestionPausedByID(ctx context.Context, id string, paused bool) error {
 	return ErrNotSupportedInStatelessMode
 }

@@ -1,6 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, Bell, Lock, Settings2, ShieldAlert, Smartphone, Trash2 } from 'lucide-react';
+import {
+  Activity,
+  Bell,
+  ImagePlus,
+  Lock,
+  Settings2,
+  ShieldAlert,
+  Smartphone,
+  Trash2,
+} from 'lucide-react';
 import clsx from 'clsx';
 import { api, describeApiError } from '@/lib/api';
 import { useSelectedApp } from '@/lib/SelectedAppContext';
@@ -14,6 +23,37 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { DeleteDialog } from '@/components/ui/delete-dialog';
 import { AdminOnlyNote } from '@/components/ui/admin-only-note';
+import { AppIcon } from '@/components/AppIcon';
+
+const ICON_SIZE = 128;
+const ICON_SOURCE_MAX_BYTES = 10 * 1024 * 1024;
+
+// Centre-crops the picked image to a square and scales it to ICON_SIZE, so a
+// stored icon is a few KB whatever was uploaded. WebP when the browser can
+// encode it, PNG otherwise.
+const imageToIcon = async (file: File): Promise<string> => {
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = ICON_SIZE;
+  canvas.height = ICON_SIZE;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Canvas is not available in this browser');
+  context.drawImage(
+    bitmap,
+    (bitmap.width - side) / 2,
+    (bitmap.height - side) / 2,
+    side,
+    side,
+    0,
+    0,
+    ICON_SIZE,
+    ICON_SIZE
+  );
+  bitmap.close();
+  const webp = canvas.toDataURL('image/webp', 0.9);
+  return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png');
+};
 
 // Marks a setting whose controls are laid out but not wired to the server yet.
 const ComingSoon = () => (
@@ -171,6 +211,8 @@ export const Settings = () => {
 
   const [displayName, setDisplayName] = useState('');
   const [isSavingName, setIsSavingName] = useState(false);
+  const [isSavingIcon, setIsSavingIcon] = useState(false);
+  const iconInput = useRef<HTMLInputElement>(null);
   const [isSavingIngestion, setIsSavingIngestion] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -217,6 +259,47 @@ export const Settings = () => {
     } finally {
       setIsSavingName(false);
     }
+  };
+
+  const saveIcon = async (icon: string, successTitle: string) => {
+    setIsSavingIcon(true);
+    try {
+      await api.updateAppIcon(icon);
+      await queryClient.invalidateQueries({ queryKey: ['appDetails', selectedAppId] });
+      await refreshApps();
+      toast({ title: successTitle });
+    } catch (error) {
+      toast({
+        ...describeApiError(error, 'Could not change the app icon'),
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSavingIcon(false);
+    }
+  };
+
+  const pickIcon = async (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast({ title: 'Choose an image file', variant: 'destructive' });
+      return;
+    }
+    if (file.size > ICON_SOURCE_MAX_BYTES) {
+      toast({
+        title: 'That image is too large',
+        description: 'Use one under 10 MB.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    let icon: string;
+    try {
+      icon = await imageToIcon(file);
+    } catch {
+      toast({ title: 'Could not read that image', variant: 'destructive' });
+      return;
+    }
+    await saveIcon(icon, 'App icon updated');
   };
 
   const setIngestion = async (on: boolean) => {
@@ -287,6 +370,53 @@ export const Settings = () => {
               icon={Settings2}
               title="General"
               description="How this app is named across the dashboard.">
+              <div className="flex items-center gap-4 border-b px-5 py-4">
+                <AppIcon
+                  icon={app?.icon}
+                  name={app?.name}
+                  id={selectedAppId}
+                  className="h-16 w-16 rounded-xl text-2xl"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium">App icon</p>
+                  <p className="text-xs text-muted-foreground">
+                    {CONTROL_PLANE_ENABLED
+                      ? 'Shown next to the app in the dashboard. Square images work best; PNG, JPG or WebP.'
+                      : 'Stateless servers have no database to keep an icon in.'}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <input
+                      ref={iconInput}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={event => {
+                        void pickIcon(event.target.files?.[0]);
+                        event.target.value = '';
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!canEdit || isSavingIcon}
+                      onClick={() => iconInput.current?.click()}>
+                      <ImagePlus className="mr-1.5 h-4 w-4" />
+                      {isSavingIcon ? 'Saving…' : app?.icon ? 'Change icon' : 'Upload icon'}
+                    </Button>
+                    {app?.icon && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={!canEdit || isSavingIcon}
+                        onClick={() => void saveIcon('', 'App icon removed')}>
+                        Remove
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
               <form
                 className="space-y-3 px-5 py-4"
                 onSubmit={event => {

@@ -1024,7 +1024,7 @@ func (q *Queries) GetApiKeysMetadataByAppID(ctx context.Context, appID pgtype.UU
 }
 
 const getAppByID = `-- name: GetAppByID :one
-SELECT id, name, keys_mode, sealed_public_key, sealed_private_key, path_public_key, path_private_key, aws_secret_id_public, aws_secret_id_private, created_at, updated_at, git_url, observe_ingestion_paused FROM apps
+SELECT id, name, keys_mode, sealed_public_key, sealed_private_key, path_public_key, path_private_key, aws_secret_id_public, aws_secret_id_private, created_at, updated_at, git_url, observe_ingestion_paused, icon FROM apps
 WHERE id = $1 LIMIT 1
 `
 
@@ -1045,12 +1045,13 @@ func (q *Queries) GetAppByID(ctx context.Context, id pgtype.UUID) (App, error) {
 		&i.UpdatedAt,
 		&i.GitUrl,
 		&i.ObserveIngestionPaused,
+		&i.Icon,
 	)
 	return i, err
 }
 
 const getApps = `-- name: GetApps :many
-SELECT id, name 
+SELECT id, name, icon
 FROM apps
 ORDER BY created_at ASC
 `
@@ -1058,6 +1059,7 @@ ORDER BY created_at ASC
 type GetAppsRow struct {
 	ID   pgtype.UUID `json:"id"`
 	Name string      `json:"name"`
+	Icon *string     `json:"icon"`
 }
 
 func (q *Queries) GetApps(ctx context.Context) ([]GetAppsRow, error) {
@@ -1069,7 +1071,7 @@ func (q *Queries) GetApps(ctx context.Context) ([]GetAppsRow, error) {
 	var items []GetAppsRow
 	for rows.Next() {
 		var i GetAppsRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+		if err := rows.Scan(&i.ID, &i.Name, &i.Icon); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -6463,6 +6465,21 @@ type UpdateAppGitURLByIDParams struct {
 
 func (q *Queries) UpdateAppGitURLByID(ctx context.Context, arg UpdateAppGitURLByIDParams) (pgconn.CommandTag, error) {
 	return q.db.Exec(ctx, updateAppGitURLByID, arg.GitUrl, arg.ID)
+}
+
+const updateAppIconByID = `-- name: UpdateAppIconByID :execresult
+UPDATE apps
+SET icon = NULLIF($1::text, ''), updated_at = CURRENT_TIMESTAMP
+WHERE id = $2
+`
+
+type UpdateAppIconByIDParams struct {
+	Icon string      `json:"icon"`
+	ID   pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) UpdateAppIconByID(ctx context.Context, arg UpdateAppIconByIDParams) (pgconn.CommandTag, error) {
+	return q.db.Exec(ctx, updateAppIconByID, arg.Icon, arg.ID)
 }
 
 const updateAppNameByID = `-- name: UpdateAppNameByID :execresult

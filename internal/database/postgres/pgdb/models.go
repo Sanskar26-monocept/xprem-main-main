@@ -45,6 +45,7 @@ type App struct {
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 	GitUrl                 *string            `json:"git_url"`
 	ObserveIngestionPaused bool               `json:"observe_ingestion_paused"`
+	Icon                   *string            `json:"icon"`
 }
 
 type AuditExportState struct {

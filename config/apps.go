@@ -74,6 +74,8 @@ type AppConfig struct {
 	Id     string `json:"id"`
 	Name   string `json:"name,omitempty"`
 	GitURL string `json:"gitUrl,omitempty"`
+	// Icon is the dashboard icon as a data URL, empty for none.
+	Icon string `json:"icon,omitempty"`
 	// ObserveIngestionPaused drops this app's expo-observe batches. The zero
 	// value keeps ingesting, so stateless apps are unaffected.
 	ObserveIngestionPaused bool          `json:"observeIngestionPaused"`
@@ -88,6 +90,7 @@ type AppConfig struct {
 type AppDescriptor struct {
 	Id   string `json:"id"`
 	Name string `json:"name,omitempty"`
+	Icon string `json:"icon,omitempty"`
 }
 
 var (
@@ -350,7 +353,7 @@ func ListApps() []AppDescriptor {
 	defer appsByIdMu.RUnlock()
 	out := make([]AppDescriptor, 0, len(appsById))
 	for _, app := range appsById {
-		out = append(out, AppDescriptor{Id: app.Id, Name: app.Name})
+		out = append(out, AppDescriptor{Id: app.Id, Name: app.Name, Icon: app.Icon})
 	}
 	return out
 }

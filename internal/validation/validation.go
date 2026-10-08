@@ -5,6 +5,7 @@
 package validation
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -201,6 +202,27 @@ func NumericID(field, value string) error {
 	}
 	if n <= 0 {
 		return fail(field, "must be a positive id")
+	}
+	return nil
+}
+
+// ImageDataURL checks value is a base64 PNG, JPEG or WebP data URL of at most
+// maxLen bytes, so a stored icon can only ever render as an image.
+func ImageDataURL(field, value string, maxLen int) error {
+	if len(value) > maxLen {
+		return fail(field, "is too large, the limit is %d KB", maxLen/1024)
+	}
+	header, payload, ok := strings.Cut(value, ",")
+	if !ok {
+		return fail(field, "must be an image data URL")
+	}
+	switch header {
+	case "data:image/png;base64", "data:image/jpeg;base64", "data:image/webp;base64":
+	default:
+		return fail(field, "must be a PNG, JPEG or WebP image")
+	}
+	if _, err := base64.StdEncoding.DecodeString(payload); err != nil {
+		return fail(field, "is not valid base64")
 	}
 	return nil
 }

@@ -50,6 +50,10 @@ func (r *countingAppRepo) UpdateAppNameByID(context.Context, string, string) err
 func (r *countingAppRepo) UpdateAppGitURLByID(context.Context, string, string) error {
 	return nil
 }
+func (r *countingAppRepo) UpdateAppIconByID(context.Context, string, string) error {
+	return nil
+}
+
 func (r *countingAppRepo) UpdateAppObserveIngestionPausedByID(context.Context, string, bool) error {
 	return nil
 }

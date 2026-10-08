@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"xprem/config"
 	cache2 "xprem/internal/cache"
@@ -243,6 +244,45 @@ func (h *AppHandler) UpdateAppGitURLHandler(w http.ResponseWriter, r *http.Reque
 	}
 
 	cache2.GetCache().Delete(dashboard.ComputeGetAppCacheKey(app.Id))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// UpdateAppIconHandler sets or clears the app's dashboard icon.
+func (h *AppHandler) UpdateAppIconHandler(w http.ResponseWriter, r *http.Request) {
+	app := services.AppFromContext(r.Context())
+	if app == nil {
+		handlers.RenderError(w, http.StatusInternalServerError, "app not resolved for this route")
+		return
+	}
+
+	var requestBody struct {
+		Icon *string `json:"icon"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 512*1024)).Decode(&requestBody); err != nil {
+		handlers.RenderError(w, http.StatusBadRequest, "Invalid request body: "+err.Error())
+		return
+	}
+	if requestBody.Icon == nil {
+		handlers.RenderError(w, http.StatusBadRequest, "icon is required, use an empty string to remove it")
+		return
+	}
+	if err := h.appService.SetAppIcon(r.Context(), *app, *requestBody.Icon); err != nil {
+		var valErr *validation.Error
+		if errors.As(err, &valErr) {
+			handlers.RenderError(w, http.StatusBadRequest, valErr.Error())
+			return
+		}
+		if errors.Is(err, store.ErrNotSupportedInStatelessMode) {
+			handlers.RenderError(w, http.StatusBadRequest, "The app icon can only be changed on a control-plane server.")
+			return
+		}
+		handlers.RenderError(w, http.StatusInternalServerError, "An internal error occurred while updating the app icon.")
+		return
+	}
+
+	c := cache2.GetCache()
+	c.Delete(dashboard.ComputeGetAppCacheKey(app.Id))
+	c.Delete(dashboard.ComputeGetAppsCacheKey())
 	w.WriteHeader(http.StatusNoContent)
 }
 

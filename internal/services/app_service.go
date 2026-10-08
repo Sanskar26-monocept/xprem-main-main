@@ -32,6 +32,7 @@ type AppRepository interface {
 	UpdateAppNameByID(ctx context.Context, id string, newName string) error
 	UpdateAppGitURLByID(ctx context.Context, id string, gitURL string) error
 	UpdateAppObserveIngestionPausedByID(ctx context.Context, id string, paused bool) error
+	UpdateAppIconByID(ctx context.Context, id string, icon string) error
 	GetAppByID(ctx context.Context, id string) (config.AppConfig, error)
 }
 
@@ -237,6 +238,39 @@ func (s *AppService) SetObserveIngestionPaused(ctx context.Context, app config.A
 		TargetDisplay: displayName,
 		AppID:         app.Id,
 		Metadata:      map[string]any{"paused": paused},
+	})
+	return nil
+}
+
+// maxAppIconBytes bounds the stored data URL. The dashboard resizes icons to
+// 128px before upload, which lands far below this.
+const maxAppIconBytes = 150 * 1024
+
+// SetAppIcon replaces the app's dashboard icon, or clears it with "". The
+// icon is a small image as a data URL; anything else is rejected.
+func (s *AppService) SetAppIcon(ctx context.Context, app config.AppConfig, icon string) error {
+	if icon != "" {
+		if err := validation.ImageDataURL("icon", icon, maxAppIconBytes); err != nil {
+			return err
+		}
+	}
+	if app.Icon == icon {
+		return nil
+	}
+	if err := s.appRepo.UpdateAppIconByID(ctx, app.Id, icon); err != nil {
+		return err
+	}
+	displayName := app.Name
+	if displayName == "" {
+		displayName = app.Id
+	}
+	recordManagementEvent(ctx, s.onAuditEvent, auditlog.Event{
+		Action:        auditlog.ActionAppIconUpdated,
+		TargetType:    "app",
+		TargetID:      app.Id,
+		TargetDisplay: displayName,
+		AppID:         app.Id,
+		Metadata:      map[string]any{"removed": icon == ""},
 	})
 	return nil
 }

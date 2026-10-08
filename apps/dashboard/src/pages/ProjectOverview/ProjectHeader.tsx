@@ -11,8 +11,8 @@ const TABS: Array<{ value: ProjectTab; label: string; icon: typeof Activity }> =
 ];
 
 // The top of a project's page on EAS: the app's tile and name, a way to its
-// details, and the Overview / Activity switch. xprem stores no app icon, so
-// the tile carries the name's first letter.
+// details, and the Overview / Activity switch. The tile is the app's uploaded
+// icon, or the name's first letter when it has none.
 export const ProjectHeader = ({
   tab,
   onTabChange,
@@ -22,17 +22,27 @@ export const ProjectHeader = ({
 }) => {
   const { apps, selectedAppId } = useSelectedApp();
   const appId = selectedAppId ?? api.getAppId();
-  const name = apps.find(app => app.id === appId)?.name || 'Untitled app';
+  const current = apps.find(app => app.id === appId);
+  const name = current?.name || 'Untitled app';
+  const icon = current?.icon;
 
   return (
     <header className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-4">
-          <div
-            aria-hidden
-            className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 font-display text-3xl font-semibold text-white shadow-card">
-            {name.charAt(0).toUpperCase()}
-          </div>
+          {icon ? (
+            <img
+              src={icon}
+              alt=""
+              className="h-16 w-16 shrink-0 rounded-2xl bg-muted object-cover shadow-card"
+            />
+          ) : (
+            <div
+              aria-hidden
+              className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 font-display text-3xl font-semibold text-white shadow-card">
+              {name.charAt(0).toUpperCase()}
+            </div>
+          )}
           <div className="min-w-0">
             <h1 className="truncate font-display text-[26px] font-semibold tracking-tight">
               {name}

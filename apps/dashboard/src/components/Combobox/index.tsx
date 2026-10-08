@@ -21,7 +21,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 const ACTION_VALUE = '__combobox_action__';
 
 interface ComboboxProps {
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; icon?: React.ReactNode }[];
   value: string;
   onChange: (value: string) => void;
   loading?: boolean;
@@ -55,7 +55,8 @@ export function Combobox(props: ComboboxProps) {
           role="combobox"
           aria-expanded={disabled ? false : open}
           disabled={disabled}
-          className={cn('w-max justify-between font-normal', className)}>
+          className={cn('w-max justify-between gap-2 font-normal', className)}>
+          {value && options.find(opt => opt.value === value)?.icon}
           <span className="min-w-0 flex-1 truncate text-left">
             {value
               ? options.find(opt => opt.value === value)?.label || value
@@ -107,6 +108,7 @@ export function Combobox(props: ComboboxProps) {
                       value === opt.value ? 'opacity-100' : 'opacity-0'
                     )}
                   />
+                  {opt.icon && <span className="mr-2">{opt.icon}</span>}
                   {opt.label}
                 </CommandItem>
               ))}
