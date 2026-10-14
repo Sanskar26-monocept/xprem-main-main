@@ -222,6 +222,14 @@ type Bucket interface {
 	DeleteBSDiffs(ctx context.Context, appId, branch string) error
 }
 
+// BlobDeleter is implemented by buckets that can remove a content-addressed
+// object. It is kept apart from Bucket so that only the build sweeper, which
+// frees the files of expired builds, depends on it. Deleting a missing object
+// is not an error.
+type BlobDeleter interface {
+	DeleteBlob(ctx context.Context, appId, hash string) error
+}
+
 type BucketType string
 
 const (

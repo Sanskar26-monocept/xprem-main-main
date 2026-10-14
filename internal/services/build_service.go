@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path"
 	"strconv"
@@ -33,6 +34,30 @@ type BuildRepository interface {
 	SetBuildProjectFiles(ctx context.Context, appId string, buildId int64, files []string) error
 	GetBuildProjectFiles(ctx context.Context, appId string, buildId int64) ([]string, error)
 }
+
+// BuildPurgeRepository is what the sweeper needs on top of BuildRepository to
+// free the files of expired builds. It is separate so a repository that cannot
+// purge (the stateless server has none at all) simply never sweeps.
+type BuildPurgeRepository interface {
+	// GetExpiredBuilds lists builds past their expiry whose stored file has not
+	// been removed yet.
+	GetExpiredBuilds(ctx context.Context, limit int32) ([]types.ExpiredBuild, error)
+	// CountBuildBlobReferences counts what besides exceptBuildId still uses the
+	// stored file: builds not purged yet and update assets with the same bytes.
+	CountBuildBlobReferences(ctx context.Context, appId, blobHash string, exceptBuildId int64) (int64, error)
+	// MarkBuildPurged keeps the row but records the file as gone, with the
+	// archive's file listing kept in its place.
+	MarkBuildPurged(ctx context.Context, appId string, buildId int64, contents []types.BuildEntry) error
+	// GetBuildContentsSnapshot returns the listing kept for a purged build;
+	// purged is false while the build's file is still stored.
+	GetBuildContentsSnapshot(ctx context.Context, appId string, buildId int64) (entries []types.BuildEntry, purged bool, err error)
+}
+
+// buildPurgeBatch is how many expired builds one sweep step handles.
+const buildPurgeBatch = 100
+
+// BuildPurgeInterval is how often the sweeper looks for expired builds.
+const BuildPurgeInterval = time.Hour
 
 // defaultMaxBuildSizeMB bounds one upload when BUILD_MAX_SIZE_MB is unset.
 // Release APKs of React Native apps sit in the 20-150 MB range.
@@ -230,12 +255,28 @@ func (s *BuildService) GetBuild(ctx context.Context, appId string, buildId int64
 }
 
 // GetBuildContents lists the files inside a build's archive, in archive
-// order, leaving directories implied by the paths.
+// order, leaving directories implied by the paths. Once the archive has been
+// removed (the build expired and was purged) the listing kept at that moment
+// is returned, so the build reads the same as before.
 func (s *BuildService) GetBuildContents(ctx context.Context, appId string, buildId int64) ([]types.BuildEntry, error) {
 	build, err := s.GetBuild(ctx, appId, buildId)
 	if err != nil {
 		return nil, err
 	}
+	if repo, ok := s.buildRepo.(BuildPurgeRepository); ok {
+		entries, purged, err := repo.GetBuildContentsSnapshot(ctx, appId, buildId)
+		if err != nil {
+			return nil, err
+		}
+		if purged {
+			return entries, nil
+		}
+	}
+	return s.readArchiveEntries(ctx, build)
+}
+
+// readArchiveEntries lists the files of the stored archive of build.
+func (s *BuildService) readArchiveEntries(ctx context.Context, build *types.Build) ([]types.BuildEntry, error) {
 	file, err := s.OpenBuildFile(ctx, build)
 	if err != nil {
 		return nil, err
@@ -438,4 +479,102 @@ func newShareToken() (string, error) {
 		return "", fmt.Errorf("failed to generate a share token: %w", err)
 	}
 	return base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+// PurgeExpiredBuilds removes the stored file of every build whose retention has
+// run out, then marks the build purged. The row stays so the dashboard still
+// lists the build, with the archive's file listing and the project listing
+// kept so its detail page reads the same as before. The file is only
+// deleted when no other build and no update asset still uses the same bytes
+// (objects are content-addressed, so a rebuild of identical sources shares
+// one). It returns how many builds were purged.
+//
+// Deleting a missing file succeeds, so a sweep that stopped halfway, or two
+// servers sweeping at once, only repeat work.
+func (s *BuildService) PurgeExpiredBuilds(ctx context.Context) (int, error) {
+	repo, ok := s.buildRepo.(BuildPurgeRepository)
+	if !ok {
+		return 0, nil
+	}
+	deleter, ok := s.bucket.(bucket.BlobDeleter)
+	if !ok {
+		return 0, errors.New("the storage backend cannot delete blobs")
+	}
+
+	purged := 0
+	for {
+		batch, err := repo.GetExpiredBuilds(ctx, buildPurgeBatch)
+		if err != nil {
+			return purged, err
+		}
+		failures := 0
+		for _, build := range batch {
+			if err := s.purgeBuild(ctx, repo, deleter, build); err != nil {
+				log.Printf("⚠️  [BUILD] Could not purge build %d of app %s: %v", build.Id, build.AppId, err)
+				failures++
+				continue
+			}
+			purged++
+		}
+		// A failing build stays at the head of the list, so stop rather than
+		// ask for the same batch again; the next sweep retries it.
+		if failures > 0 || len(batch) < buildPurgeBatch {
+			return purged, nil
+		}
+	}
+}
+
+func (s *BuildService) purgeBuild(ctx context.Context, repo BuildPurgeRepository, deleter bucket.BlobDeleter, build types.ExpiredBuild) error {
+	// The listing is read while the file is still there.
+	contents, err := s.archiveSnapshot(ctx, build)
+	if err != nil {
+		return err
+	}
+	references, err := repo.CountBuildBlobReferences(ctx, build.AppId, build.BlobHash, build.Id)
+	if err != nil {
+		return err
+	}
+	if references == 0 {
+		if err := deleter.DeleteBlob(ctx, build.AppId, build.BlobHash); err != nil {
+			return fmt.Errorf("failed to delete the build file: %w", err)
+		}
+	}
+	return repo.MarkBuildPurged(ctx, build.AppId, build.Id, contents)
+}
+
+// archiveSnapshot is the file listing to keep for a build about to lose its
+// archive; empty when the archive is already gone, which must not hold the
+// build back from being marked purged.
+func (s *BuildService) archiveSnapshot(ctx context.Context, build types.ExpiredBuild) ([]types.BuildEntry, error) {
+	exists, err := s.bucket.BlobExists(ctx, build.AppId, build.BlobHash)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check the build storage: %w", err)
+	}
+	if !exists {
+		return []types.BuildEntry{}, nil
+	}
+	return s.readArchiveEntries(ctx, &types.Build{AppId: build.AppId, BlobHash: build.BlobHash, Size: build.Size})
+}
+
+// RunBuildPurger sweeps expired builds once shortly after start and then every
+// BuildPurgeInterval, until ctx is cancelled.
+func (s *BuildService) RunBuildPurger(ctx context.Context) {
+	if s.enabled() != nil {
+		return
+	}
+	timer := time.NewTimer(time.Minute)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		if purged, err := s.PurgeExpiredBuilds(ctx); err != nil {
+			log.Printf("⚠️  [BUILD] Sweep of expired builds failed: %v", err)
+		} else if purged > 0 {
+			log.Printf("🧹 [BUILD] Removed the files of %d expired build(s)", purged)
+		}
+		timer.Reset(BuildPurgeInterval)
+	}
 }

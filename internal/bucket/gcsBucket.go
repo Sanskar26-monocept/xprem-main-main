@@ -265,6 +265,17 @@ func (b *GCSBucket) PutBlob(ctx context.Context, appId, hash string, body io.Rea
 	return b.putObject(ctx, b.blobKey(appId, hash), body)
 }
 
+func (b *GCSBucket) DeleteBlob(ctx context.Context, appId, hash string) error {
+	bh, err := b.bucketHandle(ctx)
+	if err != nil {
+		return err
+	}
+	if err := bh.Object(b.blobKey(appId, hash)).Delete(ctx); err != nil && !errors.Is(err, storage.ErrObjectNotExist) {
+		return fmt.Errorf("Delete error: %w", err)
+	}
+	return nil
+}
+
 func (b *GCSBucket) BSDiffExists(ctx context.Context, appId, branch, targetUpdateUUID, sourceUpdateUUID string) (bool, error) {
 	return b.objectExists(ctx, b.bsDiffKey(appId, branch, targetUpdateUUID, sourceUpdateUUID))
 }

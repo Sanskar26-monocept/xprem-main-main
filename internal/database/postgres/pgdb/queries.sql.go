@@ -259,6 +259,34 @@ func (q *Queries) CountAuditLogEvents(ctx context.Context, arg CountAuditLogEven
 	return count, err
 }
 
+const countBuildBlobReferences = `-- name: CountBuildBlobReferences :one
+SELECT (
+    (SELECT count(*) FROM builds b
+     WHERE b.app_id = $1 AND b.blob_hash = $2
+       AND b.purged_at IS NULL AND b.id <> $3)
+    +
+    (SELECT count(*) FROM updates u
+     JOIN branches br ON br.id = u.branch_id
+     WHERE br.app_id = $1 AND u.asset_mapping IS NOT NULL
+       AND position($2::TEXT in u.asset_mapping::TEXT) > 0)
+)::BIGINT AS references_count
+`
+
+type CountBuildBlobReferencesParams struct {
+	AppID         pgtype.UUID `json:"app_id"`
+	BlobHash      string      `json:"blob_hash"`
+	ExceptBuildID int64       `json:"except_build_id"`
+}
+
+// How many things besides the given build still name this stored file: builds
+// that are not purged yet, and updates whose assets use the same bytes.
+func (q *Queries) CountBuildBlobReferences(ctx context.Context, arg CountBuildBlobReferencesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countBuildBlobReferences, arg.AppID, arg.BlobHash, arg.ExceptBuildID)
+	var references_count int64
+	err := row.Scan(&references_count)
+	return references_count, err
+}
+
 const countDevicesOnUpdate = `-- name: CountDevicesOnUpdate :one
 SELECT COUNT(*) FROM device_identity
 WHERE app_id = $1 AND current_update_id = $2
@@ -1405,6 +1433,31 @@ func (q *Queries) GetBuildByShareToken(ctx context.Context, shareToken string) (
 	return i, err
 }
 
+const getBuildContentsSnapshot = `-- name: GetBuildContentsSnapshot :one
+SELECT contents, (purged_at IS NOT NULL)::BOOLEAN AS purged
+FROM builds
+WHERE app_id = $1 AND id = $2
+`
+
+type GetBuildContentsSnapshotParams struct {
+	AppID pgtype.UUID `json:"app_id"`
+	ID    int64       `json:"id"`
+}
+
+type GetBuildContentsSnapshotRow struct {
+	Contents []byte `json:"contents"`
+	Purged   bool   `json:"purged"`
+}
+
+// The kept file listing of a purged build; purged is false while the file is
+// still stored.
+func (q *Queries) GetBuildContentsSnapshot(ctx context.Context, arg GetBuildContentsSnapshotParams) (GetBuildContentsSnapshotRow, error) {
+	row := q.db.QueryRow(ctx, getBuildContentsSnapshot, arg.AppID, arg.ID)
+	var i GetBuildContentsSnapshotRow
+	err := row.Scan(&i.Contents, &i.Purged)
+	return i, err
+}
+
 const getBuildProjectFiles = `-- name: GetBuildProjectFiles :one
 SELECT project_files
 FROM builds
@@ -1980,6 +2033,41 @@ func (q *Queries) GetEnterpriseLicense(ctx context.Context) (EnterpriseLicense, 
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getExpiredUnpurgedBuilds = `-- name: GetExpiredUnpurgedBuilds :many
+SELECT id, app_id, blob_hash, size
+FROM builds
+WHERE purged_at IS NULL AND expires_at <= CURRENT_TIMESTAMP
+ORDER BY expires_at
+LIMIT $1
+`
+
+type GetExpiredUnpurgedBuildsRow struct {
+	ID       int64       `json:"id"`
+	AppID    pgtype.UUID `json:"app_id"`
+	BlobHash string      `json:"blob_hash"`
+	Size     int64       `json:"size"`
+}
+
+func (q *Queries) GetExpiredUnpurgedBuilds(ctx context.Context, maxRows int32) ([]GetExpiredUnpurgedBuildsRow, error) {
+	rows, err := q.db.Query(ctx, getExpiredUnpurgedBuilds, maxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetExpiredUnpurgedBuildsRow
+	for rows.Next() {
+		var i GetExpiredUnpurgedBuildsRow
+		if err := rows.Scan(&i.ID, &i.AppID, &i.BlobHash, &i.Size); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getLatestUpdate = `-- name: GetLatestUpdate :one
@@ -5118,6 +5206,22 @@ func (q *Queries) ListUserAppGrants(ctx context.Context, userID pgtype.UUID) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const markBuildPurged = `-- name: MarkBuildPurged :execresult
+UPDATE builds
+SET purged_at = CURRENT_TIMESTAMP, contents = $1::JSONB
+WHERE app_id = $2 AND id = $3 AND purged_at IS NULL
+`
+
+type MarkBuildPurgedParams struct {
+	Contents []byte      `json:"contents"`
+	AppID    pgtype.UUID `json:"app_id"`
+	ID       int64       `json:"id"`
+}
+
+func (q *Queries) MarkBuildPurged(ctx context.Context, arg MarkBuildPurgedParams) (pgconn.CommandTag, error) {
+	return q.db.Exec(ctx, markBuildPurged, arg.Contents, arg.AppID, arg.ID)
 }
 
 const markEnterpriseLicenseValidated = `-- name: MarkEnterpriseLicenseValidated :one

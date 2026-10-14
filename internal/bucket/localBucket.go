@@ -381,6 +381,16 @@ func (b *LocalBucket) PutBlob(_ context.Context, appId, hash string, body io.Rea
 	return writeFileAtomically(b.blobPath(appId, hash), body, hash)
 }
 
+func (b *LocalBucket) DeleteBlob(_ context.Context, appId, hash string) error {
+	if b.BasePath == "" {
+		return errors.New("BasePath not set")
+	}
+	if err := os.Remove(b.blobPath(appId, hash)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 func (b *LocalBucket) BSDiffExists(_ context.Context, appId, branch, targetUpdateUUID, sourceUpdateUUID string) (bool, error) {
 	return b.fileExists(b.bsDiffPath(appId, branch, targetUpdateUUID, sourceUpdateUUID))
 }

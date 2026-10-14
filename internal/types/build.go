@@ -6,8 +6,9 @@ import "time"
 // so it can be installed from a share link. BlobHash names the file's
 // content-addressed object; ShareToken is the unguessable secret the public
 // install link carries, and the only thing that link can be resolved by.
-// Past ExpiresAt the link stops serving the file; the row stays so the build
-// is still listed.
+// Past ExpiresAt the link stops serving the file and the server's sweeper
+// removes the stored file; the row stays so the build is still listed, and a
+// snapshot of the archive's file listing stays so its detail page still reads.
 type Build struct {
 	Id             int64     `json:"id"`
 	AppId          string    `json:"appId"`
@@ -57,4 +58,13 @@ type BuildEntry struct {
 // IsExpired reports whether the build's share link has stopped working at now.
 func (b Build) IsExpired(now time.Time) bool {
 	return !now.Before(b.ExpiresAt)
+}
+
+// ExpiredBuild is what the sweeper needs to know about a build whose
+// retention has run out and whose stored file is still to be removed.
+type ExpiredBuild struct {
+	Id       int64
+	AppId    string
+	BlobHash string
+	Size     int64
 }

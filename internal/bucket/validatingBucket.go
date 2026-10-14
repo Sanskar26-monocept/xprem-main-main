@@ -2,6 +2,7 @@ package bucket
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/google/uuid"
 	"io"
@@ -197,6 +198,21 @@ func (v *validatingBucket) PutBlob(ctx context.Context, appId, hash string, body
 		return err
 	}
 	return v.Inner.PutBlob(ctx, appId, hash, body)
+}
+
+// DeleteBlob forwards to the wrapped bucket when it can delete blobs.
+func (v *validatingBucket) DeleteBlob(ctx context.Context, appId, hash string) error {
+	if err := validateSegment("appId", appId); err != nil {
+		return err
+	}
+	if err := ValidateBlobHash(hash); err != nil {
+		return err
+	}
+	deleter, ok := v.Inner.(BlobDeleter)
+	if !ok {
+		return errors.New("the storage backend cannot delete blobs")
+	}
+	return deleter.DeleteBlob(ctx, appId, hash)
 }
 
 func validateBSDiffKey(appId, branch, targetUpdateUUID, sourceUpdateUUID string) error {

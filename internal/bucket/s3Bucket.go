@@ -309,6 +309,24 @@ func (b *S3Bucket) PutBlob(ctx context.Context, appId, hash string, body io.Read
 	return b.putObject(ctx, b.blobKey(appId, hash), body)
 }
 
+func (b *S3Bucket) DeleteBlob(ctx context.Context, appId, hash string) error {
+	if b.BucketName == "" {
+		return errors.New("BucketName not set")
+	}
+	s3Client, err := aws.GetS3Client()
+	if err != nil {
+		return err
+	}
+	// S3 answers a delete of a missing key with success.
+	if _, err := s3Client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: awssdk.String(b.BucketName),
+		Key:    awssdk.String(b.blobKey(appId, hash)),
+	}); err != nil {
+		return fmt.Errorf("DeleteObject error: %w", err)
+	}
+	return nil
+}
+
 func (b *S3Bucket) BSDiffExists(ctx context.Context, appId, branch, targetUpdateUUID, sourceUpdateUUID string) (bool, error) {
 	return b.objectExists(ctx, b.bsDiffKey(appId, branch, targetUpdateUUID, sourceUpdateUUID))
 }

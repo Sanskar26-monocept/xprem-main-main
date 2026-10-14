@@ -111,6 +111,8 @@ type Build struct {
 	BuildHost       *string            `json:"build_host"`
 	BuildDurationMs *int64             `json:"build_duration_ms"`
 	ProjectFiles    []string           `json:"project_files"`
+	PurgedAt        pgtype.Timestamptz `json:"purged_at"`
+	Contents        []byte             `json:"contents"`
 }
 
 type BundlePatch struct {

@@ -297,6 +297,10 @@ func InitDependencies(ctx context.Context) (*AppContainer, func()) {
 	channelService.SetOnAuditEvent(auditService.Record)
 	updateService := services.NewUpdateService(updateRepo, resolvedBucket)
 	buildService := services.NewBuildService(buildRepo, resolvedBucket)
+	// Expired builds lose their stored file; their rows stay for the dashboard.
+	purgerCtx, stopBuildPurger := context.WithCancel(ctx)
+	go buildService.RunBuildPurger(purgerCtx)
+	addCleanup(stopBuildPurger)
 	bsDiffService := services.NewBSDiffService(resolvedBucket, jobsClient, updateService, updateRepo, bundlePatchRepo)
 	expoImportService := expoimport.NewService(appService, branchService, channelService, updateRepo, jobsClient, resolvedBucket)
 	if jobsClient != nil {

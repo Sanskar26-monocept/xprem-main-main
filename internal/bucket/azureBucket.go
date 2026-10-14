@@ -213,6 +213,17 @@ func (b *AzureBucket) PutBlob(ctx context.Context, appId, hash string, body io.R
 	return b.putObject(ctx, b.blobKey(appId, hash), body)
 }
 
+func (b *AzureBucket) DeleteBlob(ctx context.Context, appId, hash string) error {
+	cc, err := b.containerClient()
+	if err != nil {
+		return err
+	}
+	if _, err := cc.NewBlockBlobClient(b.blobKey(appId, hash)).Delete(ctx, nil); err != nil && !bloberror.HasCode(err, bloberror.BlobNotFound) {
+		return fmt.Errorf("error deleting blob: %w", err)
+	}
+	return nil
+}
+
 func (b *AzureBucket) BSDiffExists(ctx context.Context, appId, branch, targetUpdateUUID, sourceUpdateUUID string) (bool, error) {
 	return b.objectExists(ctx, b.bsDiffKey(appId, branch, targetUpdateUUID, sourceUpdateUUID))
 }

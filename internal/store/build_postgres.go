@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -150,6 +151,76 @@ func (s *PostgresBuildStore) DeleteBuild(ctx context.Context, appId string, buil
 		return &ErrResourceNotFound{Resource: "build", Identifier: strconv.FormatInt(buildId, 10)}
 	}
 	return nil
+}
+
+// GetExpiredBuilds returns up to limit builds past their expiry whose stored
+// file has not been removed yet, oldest expiry first.
+func (s *PostgresBuildStore) GetExpiredBuilds(ctx context.Context, limit int32) ([]types.ExpiredBuild, error) {
+	rows, err := s.engine.Queries.GetExpiredUnpurgedBuilds(ctx, limit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list expired builds: %w", err)
+	}
+	builds := make([]types.ExpiredBuild, len(rows))
+	for i, row := range rows {
+		builds[i] = types.ExpiredBuild{Id: row.ID, AppId: row.AppID.String(), BlobHash: row.BlobHash, Size: row.Size}
+	}
+	return builds, nil
+}
+
+// CountBuildBlobReferences counts the builds (other than exceptBuildId) that
+// are not purged yet and the updates that still use the stored file.
+func (s *PostgresBuildStore) CountBuildBlobReferences(ctx context.Context, appId, blobHash string, exceptBuildId int64) (int64, error) {
+	count, err := s.engine.Queries.CountBuildBlobReferences(ctx, pgdb.CountBuildBlobReferencesParams{
+		AppID:         ToPgUUID(appId),
+		BlobHash:      blobHash,
+		ExceptBuildID: exceptBuildId,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("failed to count references to the build file: %w", err)
+	}
+	return count, nil
+}
+
+// MarkBuildPurged records that the build's stored file is gone and keeps the
+// archive's file listing in its place. The row and its metadata stay.
+func (s *PostgresBuildStore) MarkBuildPurged(ctx context.Context, appId string, buildId int64, contents []types.BuildEntry) error {
+	snapshot, err := json.Marshal(contents)
+	if err != nil {
+		return fmt.Errorf("failed to encode the build contents: %w", err)
+	}
+	if _, err := s.engine.Queries.MarkBuildPurged(ctx, pgdb.MarkBuildPurgedParams{
+		Contents: snapshot,
+		AppID:    ToPgUUID(appId),
+		ID:       buildId,
+	}); err != nil {
+		return fmt.Errorf("failed to mark the build as purged: %w", err)
+	}
+	return nil
+}
+
+// GetBuildContentsSnapshot returns the file listing kept when the build was
+// purged; purged is false while the build's file is still stored.
+func (s *PostgresBuildStore) GetBuildContentsSnapshot(ctx context.Context, appId string, buildId int64) (entries []types.BuildEntry, purged bool, err error) {
+	row, err := s.engine.Queries.GetBuildContentsSnapshot(ctx, pgdb.GetBuildContentsSnapshotParams{
+		AppID: ToPgUUID(appId),
+		ID:    buildId,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, false, &ErrResourceNotFound{Resource: "build", Identifier: strconv.FormatInt(buildId, 10)}
+		}
+		return nil, false, fmt.Errorf("failed to read the build contents: %w", err)
+	}
+	if !row.Purged {
+		return nil, false, nil
+	}
+	entries = []types.BuildEntry{}
+	if len(row.Contents) > 0 {
+		if err := json.Unmarshal(row.Contents, &entries); err != nil {
+			return nil, true, fmt.Errorf("failed to decode the build contents: %w", err)
+		}
+	}
+	return entries, true, nil
 }
 
 // buildFromAppRow maps a build joined with its app's name; GetBuildByIDRow

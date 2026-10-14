@@ -2669,3 +2669,36 @@ WHERE app_id = $1 AND id = $2;
 -- name: DeleteBuildByID :execresult
 DELETE FROM builds
 WHERE app_id = $1 AND id = $2;
+
+-- name: GetExpiredUnpurgedBuilds :many
+SELECT id, app_id, blob_hash, size
+FROM builds
+WHERE purged_at IS NULL AND expires_at <= CURRENT_TIMESTAMP
+ORDER BY expires_at
+LIMIT sqlc.arg('max_rows');
+
+-- How many things besides the given build still name this stored file: builds
+-- that are not purged yet, and updates whose assets use the same bytes.
+-- name: CountBuildBlobReferences :one
+SELECT (
+    (SELECT count(*) FROM builds b
+     WHERE b.app_id = sqlc.arg('app_id') AND b.blob_hash = sqlc.arg('blob_hash')
+       AND b.purged_at IS NULL AND b.id <> sqlc.arg('except_build_id'))
+    +
+    (SELECT count(*) FROM updates u
+     JOIN branches br ON br.id = u.branch_id
+     WHERE br.app_id = sqlc.arg('app_id') AND u.asset_mapping IS NOT NULL
+       AND position(sqlc.arg('blob_hash')::TEXT in u.asset_mapping::TEXT) > 0)
+)::BIGINT AS references_count;
+
+-- name: MarkBuildPurged :execresult
+UPDATE builds
+SET purged_at = CURRENT_TIMESTAMP, contents = sqlc.narg('contents')::JSONB
+WHERE app_id = sqlc.arg('app_id') AND id = sqlc.arg('id') AND purged_at IS NULL;
+
+-- The kept file listing of a purged build; purged is false while the file is
+-- still stored.
+-- name: GetBuildContentsSnapshot :one
+SELECT contents, (purged_at IS NOT NULL)::BOOLEAN AS purged
+FROM builds
+WHERE app_id = $1 AND id = $2;
