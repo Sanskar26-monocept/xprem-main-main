@@ -1,0 +1,12 @@
+services:
+  ota-server:
+    build:
+      dockerfile: Dockerfile-dev-builder
+    environment:
+      BUILD_SERVER_ENABLED: "true"
+    volumes:
+      - build_cache:/build
+      - android_sdk:/opt/android-sdk
+volumes:
+  build_cache:
+  android_sdk:

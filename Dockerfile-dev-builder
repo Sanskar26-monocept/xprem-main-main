@@ -1,0 +1,32 @@
+FROM golang:1.26-bookworm
+ARG ANDROID_CMDLINE_TOOLS=11076708
+ENV ANDROID_HOME=/opt/android-sdk \
+    ANDROID_SDK_ROOT=/opt/android-sdk \
+    JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
+    BUILD_WORK_DIR=/build/work \
+    BUILD_CACHE_DIR=/build/cache
+ENV PATH="/go/bin:${PATH}:${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git bash curl unzip ca-certificates openjdk-17-jdk-headless entr \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=node:24-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:24-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && npm install -g pnpm yarn bun
+
+RUN mkdir -p "${ANDROID_HOME}/cmdline-tools" /build/work /build/cache \
+    && curl -fsSL -o /tmp/cmdline-tools.zip "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS}_latest.zip" \
+    && unzip -q /tmp/cmdline-tools.zip -d "${ANDROID_HOME}/cmdline-tools" \
+    && mv "${ANDROID_HOME}/cmdline-tools/cmdline-tools" "${ANDROID_HOME}/cmdline-tools/latest" \
+    && rm /tmp/cmdline-tools.zip \
+    && (yes | sdkmanager --licenses > /dev/null) \
+    && sdkmanager "platform-tools"
+
+RUN go install github.com/cespare/reflex@latest
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download
+CMD ["reflex", "-r", "\\.go$", "-s", "--", "go", "run", "cmd/api/main.go"]
