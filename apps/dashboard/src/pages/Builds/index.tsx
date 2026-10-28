@@ -14,7 +14,7 @@ import { availabilityOf, describeVersion, formatSize, PLATFORMS, STATUS } from '
 import { ExpiryLabel, PlatformIcon } from './components';
 import { ServerBuilds } from './ServerBuilds';
 
-const BUILD_COMMAND = 'eoas build --remote --profile production';
+const BUILD_COMMAND = 'eoas build --channel production';
 
 type PlatformFilter = 'all' | BuildRecord['platform'];
 
@@ -67,8 +67,7 @@ export const Builds = () => {
               title="Copy command">
               {BUILD_COMMAND}
             </button>{' '}
-            in your Expo project to build on this server (one profile per channel, from eas.json), or
-            drop --remote to build on your machine and upload the APK.
+            in your Expo project to build and upload a new one.
           </>
         }
       />
