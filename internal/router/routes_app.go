@@ -110,6 +110,15 @@ func registerAppRoutes(
 	app.route(http.MethodDelete, "/builds/{BUILD_ID}", container.BuildsHandler.DeleteBuildHandler,
 		NeedsPermission(rbac.PermUpdatePublish, rbac.FallbackAdminOnly))
 
+	// Builds the server runs itself (`eoas build --remote`): following one takes
+	// no permission, stopping one the one that publishing does.
+	app.route(http.MethodGet, "/buildJobs", container.BuildJobsHandler.GetBuildJobsHandler,
+		AnyViewer())
+	app.route(http.MethodGet, "/buildJobs/{JOB_ID}/log", container.BuildJobsHandler.GetBuildJobLogHandler,
+		AnyViewer())
+	app.route(http.MethodPost, "/buildJobs/{JOB_ID}/cancel", container.BuildJobsHandler.CancelBuildJobHandler,
+		NeedsPermission(rbac.PermUpdatePublish, rbac.FallbackAdminOnly))
+
 	app.route(http.MethodGet, "/apiKeys", container.ApiKeyHandler.GetApiKeysHandler,
 		AnyViewer())
 	app.route(http.MethodPost, "/apiKeys", container.ApiKeyHandler.CreateApiKeyHandler,

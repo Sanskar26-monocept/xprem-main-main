@@ -26,10 +26,21 @@ var ErrAlreadyRunning = errors.New("a job of this kind is already running for th
 // patch in memory, so the queue stays narrow.
 const QueueBSDiff = "bsdiff"
 
+// QueueBuild runs server-side native builds. It only exists on servers set up
+// to build (SetBuildConcurrency), and each build occupies a worker for minutes.
+const QueueBuild = "build"
+
 type Client struct {
-	pool        *pgxpool.Pool
-	workers     *river.Workers
-	riverClient *river.Client[pgx.Tx]
+	pool             *pgxpool.Pool
+	workers          *river.Workers
+	riverClient      *river.Client[pgx.Tx]
+	buildConcurrency int
+}
+
+// SetBuildConcurrency turns on the build queue with this many workers; call it
+// before Start. Zero leaves the queue off, so such a server never picks up builds.
+func (c *Client) SetBuildConcurrency(workers int) {
+	c.buildConcurrency = workers
 }
 
 func NewClient(engine *database.Engine) (*Client, error) {
@@ -60,11 +71,15 @@ func (c *Client) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to migrate the river schema: %w", err)
 	}
+	queues := map[string]river.QueueConfig{
+		river.QueueDefault: {MaxWorkers: 10},
+		QueueBSDiff:        {MaxWorkers: 2},
+	}
+	if c.buildConcurrency > 0 {
+		queues[QueueBuild] = river.QueueConfig{MaxWorkers: c.buildConcurrency}
+	}
 	riverClient, err := river.NewClient(driver, &river.Config{
-		Queues: map[string]river.QueueConfig{
-			river.QueueDefault: {MaxWorkers: 10},
-			QueueBSDiff:        {MaxWorkers: 2},
-		},
+		Queues:  queues,
 		Workers: c.workers,
 	})
 	if err != nil {

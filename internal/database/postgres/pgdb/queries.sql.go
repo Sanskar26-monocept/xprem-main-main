@@ -66,6 +66,32 @@ func (q *Queries) AdvanceAuditExportCursor(ctx context.Context, arg AdvanceAudit
 	return q.db.Exec(ctx, advanceAuditExportCursor, arg.LastExportedID, arg.LastExportedID_2)
 }
 
+const appendBuildJobLog = `-- name: AppendBuildJobLog :one
+UPDATE build_jobs
+SET log = CASE
+        WHEN char_length(log) >= $1::INT THEN log
+        ELSE left(log || $2::TEXT, $1::INT)
+    END,
+    heartbeat_at = CURRENT_TIMESTAMP
+WHERE id = $3
+RETURNING cancel_requested
+`
+
+type AppendBuildJobLogParams struct {
+	MaxLogSize int32  `json:"max_log_size"`
+	Chunk      string `json:"chunk"`
+	ID         int64  `json:"id"`
+}
+
+// Appends a chunk of output, up to max_log_size characters, and returns whether
+// a cancel was requested meanwhile.
+func (q *Queries) AppendBuildJobLog(ctx context.Context, arg AppendBuildJobLogParams) (bool, error) {
+	row := q.db.QueryRow(ctx, appendBuildJobLog, arg.MaxLogSize, arg.Chunk, arg.ID)
+	var cancel_requested bool
+	err := row.Scan(&cancel_requested)
+	return cancel_requested, err
+}
+
 const applyIdentityValueStats = `-- name: ApplyIdentityValueStats :exec
 INSERT INTO identity_value_stats (app_id, key, value, device_count)
 SELECT $1, t.key, t.value, t.delta
@@ -135,6 +161,21 @@ WHERE id = $1
 // check and the refresh path compare the JWT's sv claim to this column.
 func (q *Queries) BumpUserSessionVersion(ctx context.Context, id pgtype.UUID) (pgconn.CommandTag, error) {
 	return q.db.Exec(ctx, bumpUserSessionVersion, id)
+}
+
+const clearBuildJobSource = `-- name: ClearBuildJobSource :execresult
+UPDATE build_jobs
+SET source_hash = NULL
+WHERE app_id = $1 AND id = $2
+`
+
+type ClearBuildJobSourceParams struct {
+	AppID pgtype.UUID `json:"app_id"`
+	ID    int64       `json:"id"`
+}
+
+func (q *Queries) ClearBuildJobSource(ctx context.Context, arg ClearBuildJobSourceParams) (pgconn.CommandTag, error) {
+	return q.db.Exec(ctx, clearBuildJobSource, arg.AppID, arg.ID)
 }
 
 const clearUpdateRollout = `-- name: ClearUpdateRollout :execrows
@@ -285,6 +326,27 @@ func (q *Queries) CountBuildBlobReferences(ctx context.Context, arg CountBuildBl
 	var references_count int64
 	err := row.Scan(&references_count)
 	return references_count, err
+}
+
+const countBuildJobsUsingSource = `-- name: CountBuildJobsUsingSource :one
+SELECT count(*)::BIGINT
+FROM build_jobs
+WHERE app_id = $1 AND source_hash = $2
+  AND id <> $3
+`
+
+type CountBuildJobsUsingSourceParams struct {
+	AppID      pgtype.UUID `json:"app_id"`
+	SourceHash *string     `json:"source_hash"`
+	ExceptID   int64       `json:"except_id"`
+}
+
+// Jobs that still need the archive, other than the given one.
+func (q *Queries) CountBuildJobsUsingSource(ctx context.Context, arg CountBuildJobsUsingSourceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countBuildJobsUsingSource, arg.AppID, arg.SourceHash, arg.ExceptID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const countDevicesOnUpdate = `-- name: CountDevicesOnUpdate :one
@@ -804,6 +866,65 @@ type EnsureDeviceIdentityParams struct {
 func (q *Queries) EnsureDeviceIdentity(ctx context.Context, arg EnsureDeviceIdentityParams) error {
 	_, err := q.db.Exec(ctx, ensureDeviceIdentity, arg.AppID, arg.EasClientID)
 	return err
+}
+
+const failStaleBuildJobs = `-- name: FailStaleBuildJobs :many
+UPDATE build_jobs
+SET status = 'failed', error = 'The build server stopped while this build was running.',
+    finished_at = CURRENT_TIMESTAMP
+WHERE status = 'running'
+  AND heartbeat_at < CURRENT_TIMESTAMP - make_interval(secs => $1::DOUBLE PRECISION)
+RETURNING id, app_id, source_hash
+`
+
+type FailStaleBuildJobsRow struct {
+	ID         int64       `json:"id"`
+	AppID      pgtype.UUID `json:"app_id"`
+	SourceHash *string     `json:"source_hash"`
+}
+
+// Running jobs whose server stopped refreshing them.
+func (q *Queries) FailStaleBuildJobs(ctx context.Context, staleSeconds float64) ([]FailStaleBuildJobsRow, error) {
+	rows, err := q.db.Query(ctx, failStaleBuildJobs, staleSeconds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FailStaleBuildJobsRow
+	for rows.Next() {
+		var i FailStaleBuildJobsRow
+		if err := rows.Scan(&i.ID, &i.AppID, &i.SourceHash); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const finishBuildJob = `-- name: FinishBuildJob :execresult
+UPDATE build_jobs
+SET status = $1, error = $2, build_id = $3,
+    finished_at = CURRENT_TIMESTAMP
+WHERE id = $4 AND status IN ('queued', 'running')
+`
+
+type FinishBuildJobParams struct {
+	Status  string  `json:"status"`
+	Error   *string `json:"error"`
+	BuildID *int64  `json:"build_id"`
+	ID      int64   `json:"id"`
+}
+
+func (q *Queries) FinishBuildJob(ctx context.Context, arg FinishBuildJobParams) (pgconn.CommandTag, error) {
+	return q.db.Exec(ctx, finishBuildJob,
+		arg.Status,
+		arg.Error,
+		arg.BuildID,
+		arg.ID,
+	)
 }
 
 const finishBundlePatch = `-- name: FinishBundlePatch :execrows
@@ -1458,6 +1579,203 @@ func (q *Queries) GetBuildContentsSnapshot(ctx context.Context, arg GetBuildCont
 	return i, err
 }
 
+const getBuildJobByID = `-- name: GetBuildJobByID :one
+SELECT id, app_id, platform, channel, profile, status, cancel_requested, source_size,
+       gradle_command, details, error, build_id, requested_by, created_at, started_at, finished_at
+FROM build_jobs
+WHERE app_id = $1 AND id = $2
+`
+
+type GetBuildJobByIDParams struct {
+	AppID pgtype.UUID `json:"app_id"`
+	ID    int64       `json:"id"`
+}
+
+type GetBuildJobByIDRow struct {
+	ID              int64              `json:"id"`
+	AppID           pgtype.UUID        `json:"app_id"`
+	Platform        string             `json:"platform"`
+	Channel         string             `json:"channel"`
+	Profile         string             `json:"profile"`
+	Status          string             `json:"status"`
+	CancelRequested bool               `json:"cancel_requested"`
+	SourceSize      int64              `json:"source_size"`
+	GradleCommand   string             `json:"gradle_command"`
+	Details         []byte             `json:"details"`
+	Error           *string            `json:"error"`
+	BuildID         *int64             `json:"build_id"`
+	RequestedBy     *string            `json:"requested_by"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	StartedAt       pgtype.Timestamptz `json:"started_at"`
+	FinishedAt      pgtype.Timestamptz `json:"finished_at"`
+}
+
+func (q *Queries) GetBuildJobByID(ctx context.Context, arg GetBuildJobByIDParams) (GetBuildJobByIDRow, error) {
+	row := q.db.QueryRow(ctx, getBuildJobByID, arg.AppID, arg.ID)
+	var i GetBuildJobByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.AppID,
+		&i.Platform,
+		&i.Channel,
+		&i.Profile,
+		&i.Status,
+		&i.CancelRequested,
+		&i.SourceSize,
+		&i.GradleCommand,
+		&i.Details,
+		&i.Error,
+		&i.BuildID,
+		&i.RequestedBy,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const getBuildJobForRun = `-- name: GetBuildJobForRun :one
+SELECT id, app_id, platform, channel, profile, status, cancel_requested, source_hash, source_size,
+       env, gradle_command, details, requested_by
+FROM build_jobs
+WHERE id = $1
+`
+
+type GetBuildJobForRunRow struct {
+	ID              int64       `json:"id"`
+	AppID           pgtype.UUID `json:"app_id"`
+	Platform        string      `json:"platform"`
+	Channel         string      `json:"channel"`
+	Profile         string      `json:"profile"`
+	Status          string      `json:"status"`
+	CancelRequested bool        `json:"cancel_requested"`
+	SourceHash      *string     `json:"source_hash"`
+	SourceSize      int64       `json:"source_size"`
+	Env             []byte      `json:"env"`
+	GradleCommand   string      `json:"gradle_command"`
+	Details         []byte      `json:"details"`
+	RequestedBy     *string     `json:"requested_by"`
+}
+
+// What the worker needs to run a job, including the parts the listing leaves out.
+func (q *Queries) GetBuildJobForRun(ctx context.Context, id int64) (GetBuildJobForRunRow, error) {
+	row := q.db.QueryRow(ctx, getBuildJobForRun, id)
+	var i GetBuildJobForRunRow
+	err := row.Scan(
+		&i.ID,
+		&i.AppID,
+		&i.Platform,
+		&i.Channel,
+		&i.Profile,
+		&i.Status,
+		&i.CancelRequested,
+		&i.SourceHash,
+		&i.SourceSize,
+		&i.Env,
+		&i.GradleCommand,
+		&i.Details,
+		&i.RequestedBy,
+	)
+	return i, err
+}
+
+const getBuildJobLog = `-- name: GetBuildJobLog :one
+SELECT substr(log, $1::INT + 1)::TEXT AS log_chunk,
+       char_length(log)::INT AS log_length,
+       status
+FROM build_jobs
+WHERE app_id = $2 AND id = $3
+`
+
+type GetBuildJobLogParams struct {
+	FromChar int32       `json:"from_char"`
+	AppID    pgtype.UUID `json:"app_id"`
+	ID       int64       `json:"id"`
+}
+
+type GetBuildJobLogRow struct {
+	LogChunk  string `json:"log_chunk"`
+	LogLength int32  `json:"log_length"`
+	Status    string `json:"status"`
+}
+
+func (q *Queries) GetBuildJobLog(ctx context.Context, arg GetBuildJobLogParams) (GetBuildJobLogRow, error) {
+	row := q.db.QueryRow(ctx, getBuildJobLog, arg.FromChar, arg.AppID, arg.ID)
+	var i GetBuildJobLogRow
+	err := row.Scan(&i.LogChunk, &i.LogLength, &i.Status)
+	return i, err
+}
+
+const getBuildJobsByAppID = `-- name: GetBuildJobsByAppID :many
+SELECT id, app_id, platform, channel, profile, status, cancel_requested, source_size,
+       gradle_command, details, error, build_id, requested_by, created_at, started_at, finished_at
+FROM build_jobs
+WHERE app_id = $1
+ORDER BY created_at DESC, id DESC
+LIMIT $2
+`
+
+type GetBuildJobsByAppIDParams struct {
+	AppID   pgtype.UUID `json:"app_id"`
+	MaxRows int32       `json:"max_rows"`
+}
+
+type GetBuildJobsByAppIDRow struct {
+	ID              int64              `json:"id"`
+	AppID           pgtype.UUID        `json:"app_id"`
+	Platform        string             `json:"platform"`
+	Channel         string             `json:"channel"`
+	Profile         string             `json:"profile"`
+	Status          string             `json:"status"`
+	CancelRequested bool               `json:"cancel_requested"`
+	SourceSize      int64              `json:"source_size"`
+	GradleCommand   string             `json:"gradle_command"`
+	Details         []byte             `json:"details"`
+	Error           *string            `json:"error"`
+	BuildID         *int64             `json:"build_id"`
+	RequestedBy     *string            `json:"requested_by"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	StartedAt       pgtype.Timestamptz `json:"started_at"`
+	FinishedAt      pgtype.Timestamptz `json:"finished_at"`
+}
+
+func (q *Queries) GetBuildJobsByAppID(ctx context.Context, arg GetBuildJobsByAppIDParams) ([]GetBuildJobsByAppIDRow, error) {
+	rows, err := q.db.Query(ctx, getBuildJobsByAppID, arg.AppID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetBuildJobsByAppIDRow
+	for rows.Next() {
+		var i GetBuildJobsByAppIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AppID,
+			&i.Platform,
+			&i.Channel,
+			&i.Profile,
+			&i.Status,
+			&i.CancelRequested,
+			&i.SourceSize,
+			&i.GradleCommand,
+			&i.Details,
+			&i.Error,
+			&i.BuildID,
+			&i.RequestedBy,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getBuildProjectFiles = `-- name: GetBuildProjectFiles :one
 SELECT project_files
 FROM builds
@@ -2059,7 +2377,12 @@ func (q *Queries) GetExpiredUnpurgedBuilds(ctx context.Context, maxRows int32) (
 	var items []GetExpiredUnpurgedBuildsRow
 	for rows.Next() {
 		var i GetExpiredUnpurgedBuildsRow
-		if err := rows.Scan(&i.ID, &i.AppID, &i.BlobHash, &i.Size); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.AppID,
+			&i.BlobHash,
+			&i.Size,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -3662,6 +3985,56 @@ func (q *Queries) InsertBuild(ctx context.Context, arg InsertBuildParams) (Inser
 		arg.BuildDurationMs,
 	)
 	var i InsertBuildRow
+	err := row.Scan(&i.ID, &i.CreatedAt)
+	return i, err
+}
+
+const insertBuildJob = `-- name: InsertBuildJob :one
+INSERT INTO build_jobs (
+    app_id, platform, channel, profile, status, source_hash, source_size,
+    env, gradle_command, details, requested_by
+)
+VALUES (
+    $1, $2, $3, $4,
+    'queued', $5, $6,
+    $7::JSONB, $8, $9::JSONB,
+    $10
+)
+RETURNING id, created_at
+`
+
+type InsertBuildJobParams struct {
+	AppID         pgtype.UUID `json:"app_id"`
+	Platform      string      `json:"platform"`
+	Channel       string      `json:"channel"`
+	Profile       string      `json:"profile"`
+	SourceHash    *string     `json:"source_hash"`
+	SourceSize    int64       `json:"source_size"`
+	Env           []byte      `json:"env"`
+	GradleCommand string      `json:"gradle_command"`
+	Details       []byte      `json:"details"`
+	RequestedBy   *string     `json:"requested_by"`
+}
+
+type InsertBuildJobRow struct {
+	ID        int64              `json:"id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) InsertBuildJob(ctx context.Context, arg InsertBuildJobParams) (InsertBuildJobRow, error) {
+	row := q.db.QueryRow(ctx, insertBuildJob,
+		arg.AppID,
+		arg.Platform,
+		arg.Channel,
+		arg.Profile,
+		arg.SourceHash,
+		arg.SourceSize,
+		arg.Env,
+		arg.GradleCommand,
+		arg.Details,
+		arg.RequestedBy,
+	)
+	var i InsertBuildJobRow
 	err := row.Scan(&i.ID, &i.CreatedAt)
 	return i, err
 }
@@ -5916,6 +6289,29 @@ func (q *Queries) RepointChannelToRolloutBranch(ctx context.Context, arg Repoint
 	return result.RowsAffected(), nil
 }
 
+const requestBuildJobCancel = `-- name: RequestBuildJobCancel :one
+UPDATE build_jobs
+SET cancel_requested = TRUE,
+    status = CASE WHEN status = 'queued' THEN 'canceled' ELSE status END,
+    finished_at = CASE WHEN status = 'queued' THEN CURRENT_TIMESTAMP ELSE finished_at END
+WHERE app_id = $1 AND id = $2 AND status IN ('queued', 'running')
+RETURNING status
+`
+
+type RequestBuildJobCancelParams struct {
+	AppID pgtype.UUID `json:"app_id"`
+	ID    int64       `json:"id"`
+}
+
+// Cancels a job that has not started at once; a running one is flagged and
+// stops at the worker's next check.
+func (q *Queries) RequestBuildJobCancel(ctx context.Context, arg RequestBuildJobCancelParams) (string, error) {
+	row := q.db.QueryRow(ctx, requestBuildJobCancel, arg.AppID, arg.ID)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
 const resolveDeviceRuntimeFailure = `-- name: ResolveDeviceRuntimeFailure :execrows
 WITH runtime_state AS (
     INSERT INTO device_update_runtime_state (
@@ -6228,6 +6624,17 @@ func (q *Queries) SetUpdateRolloutPercentage(ctx context.Context, arg SetUpdateR
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const startBuildJob = `-- name: StartBuildJob :execresult
+UPDATE build_jobs
+SET status = 'running', started_at = CURRENT_TIMESTAMP, heartbeat_at = CURRENT_TIMESTAMP
+WHERE id = $1 AND status = 'queued'
+`
+
+// Only a queued job can start, so a job canceled while it waited never runs.
+func (q *Queries) StartBuildJob(ctx context.Context, id int64) (pgconn.CommandTag, error) {
+	return q.db.Exec(ctx, startBuildJob, id)
 }
 
 const storeUpdateUUID = `-- name: StoreUpdateUUID :execresult

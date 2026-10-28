@@ -2702,3 +2702,99 @@ WHERE app_id = sqlc.arg('app_id') AND id = sqlc.arg('id') AND purged_at IS NULL;
 SELECT contents, (purged_at IS NOT NULL)::BOOLEAN AS purged
 FROM builds
 WHERE app_id = $1 AND id = $2;
+
+-- name: InsertBuildJob :one
+INSERT INTO build_jobs (
+    app_id, platform, channel, profile, status, source_hash, source_size,
+    env, gradle_command, details, requested_by
+)
+VALUES (
+    sqlc.arg('app_id'), sqlc.arg('platform'), sqlc.arg('channel'), sqlc.arg('profile'),
+    'queued', sqlc.arg('source_hash'), sqlc.arg('source_size'),
+    sqlc.arg('env')::JSONB, sqlc.arg('gradle_command'), sqlc.arg('details')::JSONB,
+    sqlc.narg('requested_by')
+)
+RETURNING id, created_at;
+
+-- name: GetBuildJobsByAppID :many
+SELECT id, app_id, platform, channel, profile, status, cancel_requested, source_size,
+       gradle_command, details, error, build_id, requested_by, created_at, started_at, finished_at
+FROM build_jobs
+WHERE app_id = $1
+ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg('max_rows');
+
+-- name: GetBuildJobByID :one
+SELECT id, app_id, platform, channel, profile, status, cancel_requested, source_size,
+       gradle_command, details, error, build_id, requested_by, created_at, started_at, finished_at
+FROM build_jobs
+WHERE app_id = $1 AND id = $2;
+
+-- What the worker needs to run a job, including the parts the listing leaves out.
+-- name: GetBuildJobForRun :one
+SELECT id, app_id, platform, channel, profile, status, cancel_requested, source_hash, source_size,
+       env, gradle_command, details, requested_by
+FROM build_jobs
+WHERE id = $1;
+
+-- Only a queued job can start, so a job canceled while it waited never runs.
+-- name: StartBuildJob :execresult
+UPDATE build_jobs
+SET status = 'running', started_at = CURRENT_TIMESTAMP, heartbeat_at = CURRENT_TIMESTAMP
+WHERE id = $1 AND status = 'queued';
+
+-- Appends a chunk of output, up to max_log_size characters, and returns whether
+-- a cancel was requested meanwhile.
+-- name: AppendBuildJobLog :one
+UPDATE build_jobs
+SET log = CASE
+        WHEN char_length(log) >= sqlc.arg('max_log_size')::INT THEN log
+        ELSE left(log || sqlc.arg('chunk')::TEXT, sqlc.arg('max_log_size')::INT)
+    END,
+    heartbeat_at = CURRENT_TIMESTAMP
+WHERE id = sqlc.arg('id')
+RETURNING cancel_requested;
+
+-- name: GetBuildJobLog :one
+SELECT substr(log, sqlc.arg('from_char')::INT + 1)::TEXT AS log_chunk,
+       char_length(log)::INT AS log_length,
+       status
+FROM build_jobs
+WHERE app_id = sqlc.arg('app_id') AND id = sqlc.arg('id');
+
+-- name: FinishBuildJob :execresult
+UPDATE build_jobs
+SET status = sqlc.arg('status'), error = sqlc.narg('error'), build_id = sqlc.narg('build_id'),
+    finished_at = CURRENT_TIMESTAMP
+WHERE id = sqlc.arg('id') AND status IN ('queued', 'running');
+
+-- Cancels a job that has not started at once; a running one is flagged and
+-- stops at the worker's next check.
+-- name: RequestBuildJobCancel :one
+UPDATE build_jobs
+SET cancel_requested = TRUE,
+    status = CASE WHEN status = 'queued' THEN 'canceled' ELSE status END,
+    finished_at = CASE WHEN status = 'queued' THEN CURRENT_TIMESTAMP ELSE finished_at END
+WHERE app_id = $1 AND id = $2 AND status IN ('queued', 'running')
+RETURNING status;
+
+-- Running jobs whose server stopped refreshing them.
+-- name: FailStaleBuildJobs :many
+UPDATE build_jobs
+SET status = 'failed', error = 'The build server stopped while this build was running.',
+    finished_at = CURRENT_TIMESTAMP
+WHERE status = 'running'
+  AND heartbeat_at < CURRENT_TIMESTAMP - make_interval(secs => sqlc.arg('stale_seconds')::DOUBLE PRECISION)
+RETURNING id, app_id, source_hash;
+
+-- name: ClearBuildJobSource :execresult
+UPDATE build_jobs
+SET source_hash = NULL
+WHERE app_id = $1 AND id = $2;
+
+-- Jobs that still need the archive, other than the given one.
+-- name: CountBuildJobsUsingSource :one
+SELECT count(*)::BIGINT
+FROM build_jobs
+WHERE app_id = sqlc.arg('app_id') AND source_hash = sqlc.arg('source_hash')
+  AND id <> sqlc.arg('except_id');

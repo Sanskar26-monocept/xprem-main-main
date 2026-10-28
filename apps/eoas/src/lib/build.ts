@@ -87,12 +87,20 @@ export type UploadedBuild = {
 // it wins, then app-release.apk, then the newest file.
 export async function findReleaseApkAsync(projectDir: string): Promise<string | null> {
   const dir = path.join(projectDir, RELEASE_APK_DIR);
-  if (!(await fs.pathExists(dir))) {
-    return null;
+  const list = async (folder: string): Promise<string[]> =>
+    (await fs.pathExists(folder))
+      ? (await fs.readdir(folder))
+          .filter(name => name.toLowerCase().endsWith('.apk'))
+          .map(name => path.join(folder, name))
+      : [];
+  let apks = await list(dir);
+  if (!apks.length) {
+    // A profile's Gradle task may build another variant (assembleDebug,
+    // assemblePreviewRelease), which lands in a sibling folder.
+    const root = path.dirname(dir);
+    const variants = (await fs.pathExists(root)) ? await fs.readdir(root) : [];
+    apks = (await Promise.all(variants.map(variant => list(path.join(root, variant))))).flat();
   }
-  const apks = (await fs.readdir(dir))
-    .filter(name => name.toLowerCase().endsWith('.apk'))
-    .map(name => path.join(dir, name));
   if (!apks.length) {
     return null;
   }

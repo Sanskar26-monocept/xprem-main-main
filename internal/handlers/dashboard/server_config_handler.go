@@ -338,6 +338,11 @@ func (h *ServerConfigHandler) buildSections(dbMode bool) []ConfigSection {
 			Groups: []ConfigGroup{{Title: "Builds", Items: []ConfigItem{
 				textItemOr("BUILD_RETENTION_DAYS", "Share link lifetime (days)", strconv.Itoa(int(services.BuildRetention().Hours()/24)), "How long after upload a build's install link keeps working."),
 				textItemOr("BUILD_MAX_SIZE_MB", "Largest upload (MB)", strconv.FormatInt(services.MaxBuildSize()>>20, 10), ""),
+			}}, {Title: "Server-side builds", Items: []ConfigItem{
+				toggleItem("BUILD_SERVER_ENABLED", "Build on this server", services.BuildServerEnabled(), "Lets eoas build --remote compile projects here. Needs a JDK, Node and the Android SDK (see Dockerfile.builder); a build runs the project's own install scripts, so only enable it for projects you trust."),
+				textItemOr("BUILD_CONCURRENCY", "Parallel builds", strconv.Itoa(services.BuildConcurrency()), "How many builds run at once; each needs several GB of memory."),
+				textItemOr("BUILD_TIMEOUT_MINUTES", "Build timeout (minutes)", strconv.Itoa(int(services.BuildTimeout().Minutes())), "A build running longer is stopped."),
+				textItemOr("BUILD_MAX_SOURCE_MB", "Largest project upload (MB)", strconv.FormatInt(services.MaxBuildSourceSize()>>20, 10), "The compressed project archive eoas build --remote sends."),
 			}}},
 		})
 

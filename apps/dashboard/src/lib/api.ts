@@ -741,6 +741,32 @@ export type BuildRecord = {
   fileSha256?: string;
 };
 
+// A build the server runs itself (`eoas build --remote`, /buildJobs). Once it
+// succeeded, buildId names the regular build it produced.
+export type BuildJobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled';
+
+export type BuildJobRecord = {
+  id: number;
+  appId: string;
+  platform: 'android';
+  channel: string;
+  // The eas.json profile (preview, production, ...) the build ran.
+  profile: string;
+  status: BuildJobStatus;
+  cancelRequested: boolean;
+  gradleCommand: string;
+  error?: string;
+  buildId?: number;
+  requestedBy?: string;
+  createdAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  details: { message?: string; commitHash?: string; gitBranch?: string };
+};
+
+// A slice of a server build's output from a character offset.
+export type BuildJobLog = { log: string; length: number; status: BuildJobStatus };
+
 // One file inside a build's archive (APK).
 export type BuildEntry = {
   path: string;
@@ -1558,6 +1584,24 @@ export class ApiClient {
     return this.request<{ files: string[] | null }>(
       `${this.appScope()}/builds/${encodeURIComponent(buildId)}/projectFiles`,
       { method: 'GET' }
+    );
+  }
+
+  public async getBuildJobs() {
+    return this.request<BuildJobRecord[]>(`${this.appScope()}/buildJobs`, { method: 'GET' });
+  }
+
+  public async getBuildJobLog(jobId: number, from: number) {
+    return this.request<BuildJobLog>(
+      `${this.appScope()}/buildJobs/${encodeURIComponent(jobId)}/log?from=${from}`,
+      { method: 'GET' }
+    );
+  }
+
+  public async cancelBuildJob(jobId: number) {
+    return this.request<BuildJobRecord>(
+      `${this.appScope()}/buildJobs/${encodeURIComponent(jobId)}/cancel`,
+      { method: 'POST' }
     );
   }
 

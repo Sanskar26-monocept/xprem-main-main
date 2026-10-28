@@ -38,6 +38,18 @@ func registerPublishRoutes(r *mux.Router, container *AppContainer) {
 	publish.route(http.MethodPost, "/uploadBuild/{BRANCH}/{BUILD_ID}/projectFiles", container.BuildHandler.UploadBuildProjectFilesHandler,
 		apikeyrestrictions.ActionPublish)
 
+	// `eoas build --remote`: the server builds the project itself. Every route
+	// names the channel the binary polls, so an API key's branch rules judge
+	// each profile (preview, production, ...) separately.
+	publish.route(http.MethodPost, "/buildJobs/{BRANCH}", container.BuildJobHandler.CreateBuildJobHandler,
+		apikeyrestrictions.ActionPublish)
+	publish.route(http.MethodGet, "/buildJobs/{BRANCH}/{JOB_ID}", container.BuildJobHandler.GetBuildJobHandler,
+		apikeyrestrictions.ActionPublish)
+	publish.route(http.MethodGet, "/buildJobs/{BRANCH}/{JOB_ID}/log", container.BuildJobHandler.GetBuildJobLogHandler,
+		apikeyrestrictions.ActionPublish)
+	publish.route(http.MethodPost, "/buildJobs/{BRANCH}/{JOB_ID}/cancel", container.BuildJobHandler.CancelBuildJobHandler,
+		apikeyrestrictions.ActionPublish)
+
 	// The local-bucket file upload names no branch in its path; the branch is
 	// a claim of the signed token minted by the upload-url request above.
 	publish.uploadTokenRoute(http.MethodPut, "/uploadLocalFile", container.UploadHandler.RequestUploadLocalFileHandler)

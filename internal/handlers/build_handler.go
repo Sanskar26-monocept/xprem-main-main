@@ -272,6 +272,10 @@ func RenderBuildError(w http.ResponseWriter, err error, fallback string) {
 		RenderError(w, http.StatusConflict, "This build's project files are already recorded.")
 	case errors.Is(err, services.ErrBuildTooLarge):
 		RenderError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("Build exceeds the maximum upload size of %d MB (BUILD_MAX_SIZE_MB)", services.MaxBuildSize()>>20))
+	case errors.Is(err, services.ErrBuildSourceTooLarge):
+		RenderError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("Project exceeds the maximum size of %d MB (BUILD_MAX_SOURCE_MB)", services.MaxBuildSourceSize()>>20))
+	case errors.Is(err, services.ErrBuildServerDisabled):
+		RenderError(w, http.StatusNotImplemented, err.Error())
 	case errors.Is(err, store.ErrNotSupportedInStatelessMode):
 		RenderError(w, http.StatusNotImplemented, "Builds require the database control plane (DB_URL).")
 	case isBuildNotFound(err):

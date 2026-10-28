@@ -115,6 +115,29 @@ type Build struct {
 	Contents        []byte             `json:"contents"`
 }
 
+type BuildJob struct {
+	ID              int64              `json:"id"`
+	AppID           pgtype.UUID        `json:"app_id"`
+	Platform        string             `json:"platform"`
+	Channel         string             `json:"channel"`
+	Profile         string             `json:"profile"`
+	Status          string             `json:"status"`
+	CancelRequested bool               `json:"cancel_requested"`
+	SourceHash      *string            `json:"source_hash"`
+	SourceSize      int64              `json:"source_size"`
+	Env             []byte             `json:"env"`
+	GradleCommand   string             `json:"gradle_command"`
+	Details         []byte             `json:"details"`
+	Log             string             `json:"log"`
+	Error           *string            `json:"error"`
+	BuildID         *int64             `json:"build_id"`
+	RequestedBy     *string            `json:"requested_by"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	StartedAt       pgtype.Timestamptz `json:"started_at"`
+	FinishedAt      pgtype.Timestamptz `json:"finished_at"`
+	HeartbeatAt     pgtype.Timestamptz `json:"heartbeat_at"`
+}
+
 type BundlePatch struct {
 	BranchID         int64              `json:"branch_id"`
 	TargetUpdateID   int64              `json:"target_update_id"`

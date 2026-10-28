@@ -40,6 +40,8 @@ type AppContainer struct {
 	BlobService                 *services.BlobService
 	BuildHandler                *handlers.BuildHandler
 	BuildsHandler               *dashhandlers.BuildsHandler
+	BuildJobHandler             *handlers.BuildJobHandler
+	BuildJobsHandler            *dashhandlers.BuildJobsHandler
 	DashboardAuthService        *services.DashboardAuthService
 	CliAuthService              *services.CliAuthService
 	ApiKeyHandler               *dashhandlers.ApiKeyHandler
@@ -108,6 +110,8 @@ func InitDependencies(ctx context.Context) (*AppContainer, func()) {
 	var bundlePatchRepo services.BundlePatchRepository
 	// nil in stateless mode: share links need a table to live in.
 	var buildRepo services.BuildRepository
+	// nil in stateless mode, like buildRepo.
+	var buildJobRepo services.BuildJobRepository
 	var licenseRepo licensing.LicenseRepository
 	var ssoRepo sso.SSORepository
 	var apiKeyAccessRepo apikeyrestrictions.ApiKeyAccessRepository
@@ -187,6 +191,10 @@ func InitDependencies(ctx context.Context) (*AppContainer, func()) {
 		rolloutRepo = store.NewPostgresRolloutStore(dbEngine)
 		bundlePatchRepo = store.NewPostgresBundlePatchStore(dbEngine)
 		buildRepo = store.NewPostgresBuildStore(dbEngine)
+		buildJobRepo = store.NewPostgresBuildJobStore(dbEngine)
+		if services.BuildServerEnabled() {
+			jobsClient.SetBuildConcurrency(services.BuildConcurrency())
+		}
 
 		// Resolved even when telemetry is off: licensing needs the instance id.
 		seedInstanceId, _ := resolvedBucket.GetInstanceID()
@@ -301,11 +309,21 @@ func InitDependencies(ctx context.Context) (*AppContainer, func()) {
 	purgerCtx, stopBuildPurger := context.WithCancel(ctx)
 	go buildService.RunBuildPurger(purgerCtx)
 	addCleanup(stopBuildPurger)
+	var buildQueue services.BuildJobQueue
+	if jobsClient != nil {
+		buildQueue = jobsClient
+	}
+	buildJobService := services.NewBuildJobService(buildJobRepo, resolvedBucket, buildService, buildQueue)
+	// A build whose server died would otherwise stay "running" for ever.
+	go buildJobService.RunBuildJobReaper(purgerCtx)
 	bsDiffService := services.NewBSDiffService(resolvedBucket, jobsClient, updateService, updateRepo, bundlePatchRepo)
 	expoImportService := expoimport.NewService(appService, branchService, channelService, updateRepo, jobsClient, resolvedBucket)
 	if jobsClient != nil {
 		expoimport.RegisterWorker(jobsClient.Workers(), expoImportService)
 		services.RegisterBSDiffWorker(jobsClient.Workers(), bsDiffService)
+		if services.BuildServerEnabled() {
+			services.RegisterBuildJobWorker(jobsClient.Workers(), buildJobService)
+		}
 		if err := jobsClient.Start(ctx); err != nil {
 			log.Fatalf("Job system startup failed: %v", err)
 		}
@@ -365,6 +383,7 @@ func InitDependencies(ctx context.Context) (*AppContainer, func()) {
 		))
 	}
 
+	buildJobHandler := handlers.NewBuildJobHandler(buildJobService, buildService, cliAuthService)
 	container := &AppContainer{
 		AuthHandler:                 dashhandlers.NewAuthHandler(dashboardAuthService, rateLimiter),
 		DashboardAuthService:        dashboardAuthService,
@@ -372,6 +391,8 @@ func InitDependencies(ctx context.Context) (*AppContainer, func()) {
 		BlobService:                 services.NewBlobService(blobRepo),
 		BuildHandler:                handlers.NewBuildHandler(buildService, cliAuthService),
 		BuildsHandler:               dashhandlers.NewBuildsHandler(buildService),
+		BuildJobHandler:             buildJobHandler,
+		BuildJobsHandler:            dashhandlers.NewBuildJobsHandler(buildJobService, buildJobHandler),
 		ApiKeyHandler:               dashhandlers.NewApiKeyHandler(cliAuthService),
 		ApiKeyAccessHandler:         apikeyrestrictions.NewApiKeyAccessHandler(apiKeyAccessService),
 		ApiKeyAccessService:         apiKeyAccessService,
