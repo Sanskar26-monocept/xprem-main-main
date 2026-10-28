@@ -71,8 +71,11 @@ const BuildLog = ({ job }: { job: BuildJobRecord }) => {
   );
 };
 
+const REMOTE_BUILD_COMMAND = 'eoas build --remote --profile production';
+
 // Builds the server runs itself (`eoas build --remote`): queue, live status,
-// log and cancel. A finished one links to the build it produced.
+// log and cancel. A finished one links to the build it produced. With none yet
+// it says how to start one, so the feature is visible before it is first used.
 export const ServerBuilds = () => {
   const { selectedAppId } = useSelectedApp();
   const { toast } = useToast();
@@ -100,7 +103,23 @@ export const ServerBuilds = () => {
   }, [finished, queryClient, selectedAppId]);
 
   const jobs = (jobsQuery.data ?? []).slice(0, 10);
-  if (!jobs.length) return null;
+  // Nothing to show while loading, or on a server that cannot list them.
+  if (jobsQuery.isLoading || jobsQuery.isError) return null;
+
+  if (!jobs.length) {
+    return (
+      <div className="mb-6">
+        <h2 className="mb-2 text-sm font-medium">Server builds</h2>
+        <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
+          No server builds yet. Run{' '}
+          <span className="rounded border bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+            {REMOTE_BUILD_COMMAND}
+          </span>{' '}
+          in your Expo project to build the APK on this server; its status and log will show here.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mb-6">
