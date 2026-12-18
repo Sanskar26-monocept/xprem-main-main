@@ -49,6 +49,7 @@ export const AUDIT_ACTION_GROUPS: AuditActionGroup[] = [
       'app.created',
       'app.renamed',
       'app.git_url_updated',
+      'app.icon_updated',
       'app.observe_ingestion_updated',
       'app.deleted',
       'channel.created',
