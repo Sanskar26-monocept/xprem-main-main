@@ -82,7 +82,16 @@ lint_ee_headers:
 	fi; \
 	echo "==> none"
 
-test_app:
+# The test key pairs are gitignored (*.pem, test/keys/**), so generate throwaway
+# ones when they are missing. Nothing but the tests ever reads them.
+test_keys:
+	@mkdir -p test/keys
+	@[ -f test/keys/private-key-test.pem ] && [ -f test/keys/public-key-test.pem ] || { \
+		openssl genrsa -out test/keys/private-key-test.pem 2048 && \
+		openssl rsa -in test/keys/private-key-test.pem -pubout -out test/keys/public-key-test.pem; }
+	@[ -f test/keys/private-key-cloudfront-test.pem ] || openssl genrsa -out test/keys/private-key-cloudfront-test.pem 2048
+
+test_app: test_keys
 ifeq ($(DOCKER_FLAG),docker)
 	docker-compose --profile test run --rm -e "" ota-server-test sh -c "go test -race ./internal/cache/ && go test -v -coverpkg=./... -coverprofile=coverage.out ./..."
 else
